@@ -58,6 +58,8 @@ export const formatTableOnlyNumber = (num) => {
 export default function POSTerminal({
   tenantId,
   tenantInfo,
+  hasTableSuite: propHasTableSuite,
+  isCounterBillingOnly: propIsCounterBillingOnly,
   categories: passedCategories,
   menuItems = [],
   orders = [],
@@ -78,20 +80,28 @@ export default function POSTerminal({
     || (JSON.parse(localStorage.getItem('user') || '{}')?.operatingMode)
     || (JSON.parse(localStorage.getItem('user') || '{}')?.tenantId?.operatingMode)
     || 'dine_in';
-  const hasTableSuite = tenantInfo?.subscription
-    ? hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.TABLE_QR)
-    : true;
-  const isCounterBillingOnly = activeOperatingMode === 'counter_billing'
-    || activeOperatingMode === 'quick_billing'
-    || tenantInfo?.settings?.businessMode === 'quick_billing'
-    || tenantInfo?.settings?.operatingMode === 'counter_billing'
-    || tenantInfo?.operatingMode === 'counter_billing';
+
+  const planKey = (tenantInfo?.subscription?.plan || '').toLowerCase();
+  const isStarterPlan = planKey === 'starter' || (tenantInfo?.subscription && !hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.TABLE_QR));
+
+  const hasTableSuite = propHasTableSuite !== undefined
+    ? Boolean(propHasTableSuite)
+    : (!isStarterPlan && Boolean(tenantInfo?.subscription ? hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.TABLE_QR) : false));
+
+  const isCounterBillingOnly = propIsCounterBillingOnly !== undefined
+    ? Boolean(propIsCounterBillingOnly)
+    : (!hasTableSuite
+      || activeOperatingMode === 'counter_billing'
+      || activeOperatingMode === 'quick_billing'
+      || tenantInfo?.settings?.businessMode === 'quick_billing'
+      || tenantInfo?.settings?.operatingMode === 'counter_billing'
+      || tenantInfo?.operatingMode === 'counter_billing');
 
   const effectiveInitialTable = urlTableParam || initialTable || null;
 
-  // View mode: In counter billing, ALWAYS 'terminal' (no floor tables). In dine-in, 'terminal' if table specified in URL or props, else 'tables' (Floor view)
-  const [viewMode, setViewMode] = useState(isCounterBillingOnly ? 'terminal' : (effectiveInitialTable ? 'terminal' : 'tables'));
-  const [tableNumber, setTableNumber] = useState(isCounterBillingOnly ? 'Walk-in' : (effectiveInitialTable || '1'));
+  // View mode: In counter billing or Starter plan, ALWAYS 'terminal' (no floor tables).
+  const [viewMode, setViewMode] = useState((isCounterBillingOnly || !hasTableSuite) ? 'terminal' : (effectiveInitialTable ? 'terminal' : 'tables'));
+  const [tableNumber, setTableNumber] = useState((isCounterBillingOnly || !hasTableSuite) ? 'Walk-in' : (effectiveInitialTable || '1'));
   const [selectedZone, setSelectedZone] = useState('all');
   const [tableStatusFilter, setTableStatusFilter] = useState('all'); // 'all', 'free', 'occupied', 'paid'
   const [tableSearch, setTableSearch] = useState('');
@@ -302,6 +312,10 @@ export default function POSTerminal({
 
   // Fetch dynamic tables from backend DB (supports silent background refresh)
   const fetchDbTables = useCallback((silent = false) => {
+    if (isCounterBillingOnly || !hasTableSuite) {
+      setDbTables([]);
+      return;
+    }
     if (!silent) {
       setIsLoadingTables(true);
     }
@@ -312,29 +326,29 @@ export default function POSTerminal({
         if (res.data && Array.isArray(res.data) && res.data.length > 0) {
           setDbTables(res.data);
         } else {
-          setDbTables([
+          setDbTables(hasTableSuite ? [
             { _id: 't1', tableNumber: '1', seatingCapacity: 4, zone: 'Main Floor' },
             { _id: 't2', tableNumber: '2', seatingCapacity: 4, zone: 'Main Floor' },
             { _id: 't3', tableNumber: '3', seatingCapacity: 4, zone: 'Main Floor' },
             { _id: 't4', tableNumber: '4', seatingCapacity: 4, zone: 'Main Floor' }
-          ]);
+          ] : []);
         }
       })
       .catch(err => {
         console.log('Dynamic tables fetch error:', err.message);
-        setDbTables([
+        setDbTables(hasTableSuite ? [
           { _id: 't1', tableNumber: '1', seatingCapacity: 4, zone: 'Main Floor' },
           { _id: 't2', tableNumber: '2', seatingCapacity: 4, zone: 'Main Floor' },
           { _id: 't3', tableNumber: '3', seatingCapacity: 4, zone: 'Main Floor' },
           { _id: 't4', tableNumber: '4', seatingCapacity: 4, zone: 'Main Floor' }
-        ]);
+        ] : []);
       })
       .finally(() => {
         if (!silent) {
           setIsLoadingTables(false);
         }
       });
-  }, [tenantId]);
+  }, [tenantId, isCounterBillingOnly, hasTableSuite]);
 
   useEffect(() => {
     fetchDbTables();
@@ -647,9 +661,16 @@ export default function POSTerminal({
 
   // Synchronize table selection with URL and operating mode
   useEffect(() => {
-    if (isCounterBillingOnly) {
+    if (isCounterBillingOnly || !hasTableSuite) {
       setTableNumber('Walk-in');
       setViewMode('terminal');
+      if (searchParams.has('table')) {
+        setSearchParams(prev => {
+          const next = new URLSearchParams(prev);
+          next.delete('table');
+          return next;
+        }, { replace: true });
+      }
     } else if (urlTableParam) {
       handleOpenTableInPOS(urlTableParam, false);
     } else if (initialTable) {
@@ -657,7 +678,7 @@ export default function POSTerminal({
     } else {
       setViewMode('tables');
     }
-  }, [urlTableParam, initialTable, isCounterBillingOnly, handleOpenTableInPOS]);
+  }, [urlTableParam, initialTable, isCounterBillingOnly, hasTableSuite, handleOpenTableInPOS, searchParams, setSearchParams]);
 
   // Enterprise Table Merge Handler (Persisted to Database & Instant UI Synchronisation)
   const handleMergeTables = async (primaryTbl, tablesToMerge) => {
@@ -2322,7 +2343,7 @@ export default function POSTerminal({
       {/* ========================================================= */}
       {/* 1. FLOOR & TABLES MATRIX VIEW (Dine-in only)               */}
       {/* ========================================================= */}
-      {!isCounterBillingOnly && viewMode === 'tables' && (
+      {!isCounterBillingOnly && hasTableSuite && viewMode === 'tables' && (
         <div className={styles.floorContainer}>
 
           {/* Streamlined Top Control Toolbar (Pinned Top Header - Never Scrolls Away or Clips) */}
@@ -3295,7 +3316,7 @@ export default function POSTerminal({
               <div className={styles.menuMainColumn}>
                 <div className={styles.menuFilterBar}>
                   {/* Inline Back Arrow Button to return to Floor Tables (Dine-in only) */}
-                  {!isCounterBillingOnly && (
+                  {!isCounterBillingOnly && hasTableSuite && (
                     <button
                       type="button"
                       className={styles.backIconBtn}
@@ -3428,11 +3449,6 @@ export default function POSTerminal({
                 {/* Dishes Grid */}
                 <div
                   className={`${styles.dishesGrid} ${isBothSidebarsOpen ? styles.dishesGrid3 : styles.dishesGrid4}`}
-                  style={{
-                    gridTemplateColumns: isBothSidebarsOpen
-                      ? 'repeat(3, minmax(0, 1fr))'
-                      : 'repeat(4, minmax(0, 1fr))'
-                  }}
                 >
                   {filteredMenuItems.length === 0 ? (
                     <div style={{
@@ -4639,7 +4655,12 @@ export default function POSTerminal({
                   </div>
                   <div>
                     <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>
-                      {selectedItemsSummary.count > 0 ? `Pay (${selectedItemsSummary.count} items)` : `Table ${tableNumber} Settlement`}
+                      {selectedItemsSummary.count > 0 
+                        ? `Pay (${selectedItemsSummary.count} items)` 
+                        : (isCounterBillingOnly || !hasTableSuite || tableNumber === 'Walk-in')
+                          ? 'Counter Order Settlement'
+                          : `Table ${tableNumber} Settlement`
+                      }
                     </h3>
                   </div>
                 </div>
@@ -4690,7 +4711,7 @@ export default function POSTerminal({
                     </span>
                   ) : (
                     <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#475569', background: '#ffffff', border: '1px solid #e2e8f0', padding: '2px 7px', borderRadius: '5px' }}>
-                      Table {tableNumber}
+                      {(isCounterBillingOnly || !hasTableSuite || tableNumber === 'Walk-in') ? 'Counter / Walk-in' : `Table ${tableNumber}`}
                     </span>
                   )}
                 </div>

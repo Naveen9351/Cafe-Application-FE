@@ -320,7 +320,7 @@ const Login = () => {
         <section className={styles.heroCol}>
           <div className={styles.heroTextGroup}>
             <h1 className={styles.heroHeadline}>
-              Everything you need to run<br />
+              <span className={styles.headlineLine}>Everything you need to run</span>
               <span className={styles.orangeHighlight}>
                 high-volume service
                 <svg
@@ -336,8 +336,8 @@ const Login = () => {
                     strokeLinecap="round"
                   />
                 </svg>
-              </span><br />
-              seamlessly.
+              </span>
+              <span className={styles.headlineLine}>seamlessly.</span>
             </h1>
 
             <p className={styles.supportingText}>
