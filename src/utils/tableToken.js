@@ -75,7 +75,7 @@ export function decodeTableToken(token) {
  * Build the full short menu QR / dine-in order URL.
  */
 export function buildTableMenuUrl(baseUrl, tableNumber, tenantId) {
-  let defaultOrigin = 'https://cafe-application-fe.vercel.app';
+  let defaultOrigin = 'https://billing.dineviq.com';
   if (typeof window !== 'undefined' && window.location) {
     const saved = localStorage.getItem('serivq_qr_base_url');
     if (saved) {
