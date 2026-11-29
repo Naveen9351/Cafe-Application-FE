@@ -1,10 +1,8 @@
 import React, { useState, useEffect, useRef, memo } from 'react';
 import { motion } from 'framer-motion';
-import brandLogo from '../../assets/logo.png';
-import culinaryPastaDish from '../../assets/culinary-pasta-dish.png';
-import culinaryPizzaDish from '../../assets/culinary-pizza-dish.png';
-import basilLeaf from '../../assets/basil-leaf.png';
 import styles from './CinematicLoader.module.css';
+
+const brandLogo = '/logo.png';
 
 /**
  * Premium DINEVIQ Cinematic Intro-to-Dashboard Transition
@@ -164,108 +162,6 @@ function CinematicLoaderComponent({
 
       {/* ============================================================ */}
       {/* 3. REALISTIC GOURMET CULINARY DISHES (Photo-Real Quality)    */}
-      {/* ============================================================ */}
-      {/* Top-Right Authentic Woodfired Pizza on Ceramic Plate */}
-      <motion.div
-        initial={{ x: 90, y: -90, opacity: 0 }}
-        animate={{
-          x: isExiting ? 130 : 0,
-          y: isExiting ? -130 : 0,
-          opacity: isExiting ? 0 : 1,
-          scale: isExiting ? 0.95 : 1
-        }}
-        transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-        style={{
-          position: 'absolute',
-          top: '-10px',
-          right: '-10px',
-          width: 'clamp(150px, 17vw, 210px)',
-          pointerEvents: 'none',
-          zIndex: 3,
-          filter: 'drop-shadow(0 16px 32px rgba(24, 45, 30, 0.16))'
-        }}
-      >
-        <img
-          src={culinaryPizzaDish}
-          alt="Artisan Pizza Plate"
-          style={{
-            width: '100%',
-            height: 'auto',
-            display: 'block',
-            transform: 'rotate(-4deg)'
-          }}
-        />
-      </motion.div>
-
-      {/* Bottom-Left Authentic Gourmet Pasta Dish on Ceramic Plate */}
-      <motion.div
-        initial={{ x: -90, y: 90, opacity: 0 }}
-        animate={{
-          x: isExiting ? -130 : 0,
-          y: isExiting ? 130 : 0,
-          opacity: isExiting ? 0 : 1,
-          scale: isExiting ? 0.95 : 1
-        }}
-        transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-        style={{
-          position: 'absolute',
-          bottom: '-12px',
-          left: '-12px',
-          width: 'clamp(180px, 21vw, 260px)',
-          pointerEvents: 'none',
-          zIndex: 3,
-          filter: 'drop-shadow(0 18px 36px rgba(24, 45, 30, 0.16))'
-        }}
-      >
-        <img
-          src={culinaryPastaDish}
-          alt="Gourmet Pasta Bowl"
-          style={{
-            width: '100%',
-            height: 'auto',
-            display: 'block',
-            transform: 'rotate(2deg)'
-          }}
-        />
-      </motion.div>
-
-      {/* ============================================================ */}
-      {/* 4. REALISTIC FLOATING BASIL LEAVES                           */}
-      {/* ============================================================ */}
-      {[
-        { top: '23%', right: '19%', rot: 38, scale: 0.95, floatCls: styles.floatMed },
-        { top: '59%', left: '17%', rot: -28, scale: 0.9, floatCls: styles.floatSlow },
-        { top: '63%', right: '13%', rot: -36, scale: 1.0, floatCls: styles.floatFast },
-        { bottom: '23%', left: '23%', rot: 18, scale: 0.78, floatCls: styles.floatSlow },
-        { top: '16%', left: '6%', rot: -15, scale: 0.85, floatCls: styles.floatMed }
-      ].map((leaf, idx) => (
-        <div
-          key={idx}
-          className={leaf.floatCls}
-          style={{
-            position: 'absolute',
-            top: leaf.top,
-            left: leaf.left,
-            right: leaf.right,
-            bottom: leaf.bottom,
-            width: '36px',
-            height: '36px',
-            pointerEvents: 'none',
-            zIndex: 4,
-            transform: `rotate(${leaf.rot}deg) scale(${leaf.scale})`,
-            opacity: isExiting ? 0 : 0.95,
-            filter: 'drop-shadow(0 6px 12px rgba(24, 45, 30, 0.18))',
-            transition: 'opacity 0.35s ease'
-          }}
-        >
-          <img
-            src={basilLeaf}
-            alt="Basil"
-            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-          />
-        </div>
-      ))}
-
       {/* ============================================================ */}
       {/* 5. CULINARY LINE DOODLES & SPARKLES                          */}
       {/* ============================================================ */}

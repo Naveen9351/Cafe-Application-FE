@@ -65,6 +65,21 @@ const Login = () => {
   const [forgotError, setForgotError] = useState("");
   const [forgotFieldError, setForgotFieldError] = useState("");
 
+  // Handle Flash notifications after logout / session expiry redirect
+  useEffect(() => {
+    try {
+      const flashReason = sessionStorage.getItem("logout_reason");
+      const flashMsg = sessionStorage.getItem("logout_message");
+      if (flashReason) {
+        sessionStorage.removeItem("logout_reason");
+        toast.error(flashReason, { id: "session-expired" });
+      } else if (flashMsg) {
+        sessionStorage.removeItem("logout_message");
+        toast.success(flashMsg);
+      }
+    } catch (_) {}
+  }, []);
+
   // Load Google SDK if client ID is configured
   useEffect(() => {
     const clientId = process.env.REACT_APP_GOOGLE_CLIENT_ID;

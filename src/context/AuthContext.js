@@ -36,6 +36,14 @@ export const AuthProvider = ({ children }) => {
     const socketRef = useRef(null);
 
     const logout = useCallback((reason) => {
+        try {
+            if (reason) {
+                sessionStorage.setItem('logout_reason', reason);
+            } else {
+                sessionStorage.setItem('logout_message', 'Logged out successfully');
+            }
+        } catch (_) {}
+
         clearSharedAuth();
         setUser(null);
         setRole(null);
@@ -50,6 +58,13 @@ export const AuthProvider = ({ children }) => {
             toast.error(reason, { id: 'session-expired' });
         } else {
             toast.success('Logged out successfully');
+        }
+
+        // Hard redirect to /login to completely reset browser/React memory, cancel active polls, and eliminate ghost re-logins
+        if (typeof window !== 'undefined' && window.location.pathname !== '/login') {
+            setTimeout(() => {
+                window.location.href = '/login';
+            }, 50);
         }
     }, []);
 
