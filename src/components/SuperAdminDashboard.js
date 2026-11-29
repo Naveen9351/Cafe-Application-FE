@@ -91,11 +91,11 @@ const SuperAdminDashboard = () => {
 
     // Pagination State
     const [tenantsPage, setTenantsPage] = useState(1);
-    const [tenantsPerPage, setTenantsPerPage] = useState(8);
+    const [tenantsPerPage, setTenantsPerPage] = useState(10);
     const [leadsPage, setLeadsPage] = useState(1);
-    const [leadsPerPage, setLeadsPerPage] = useState(8);
+    const [leadsPerPage, setLeadsPerPage] = useState(10);
     const [ticketsPage, setTicketsPage] = useState(1);
-    const [ticketsPerPage, setTicketsPerPage] = useState(8);
+    const [ticketsPerPage, setTicketsPerPage] = useState(10);
     const [ticketFilter, setTicketFilter] = useState('all'); // 'all', 'open', 'in_progress', 'resolved', 'closed'
 
     // Onboarding & Approval Queue State
@@ -103,9 +103,9 @@ const SuperAdminDashboard = () => {
     const [sentInvitations, setSentInvitations] = useState([]);
     const [activeAppsSubTab, setActiveAppsSubTab] = useState('submitted'); // 'submitted' | 'invitations'
     const [requestsPage, setRequestsPage] = useState(1);
-    const [requestsPerPage, setRequestsPerPage] = useState(8);
+    const [requestsPerPage, setRequestsPerPage] = useState(10);
     const [invitesPage, setInvitesPage] = useState(1);
-    const [invitesPerPage, setInvitesPerPage] = useState(8);
+    const [invitesPerPage, setInvitesPerPage] = useState(10);
     const [resendingInviteId, setResendingInviteId] = useState(null);
     const [requestFilter, setRequestFilter] = useState('all'); // 'all', 'pending_approval', 'approved', 'rejected'
     const [showInviteModal, setShowInviteModal] = useState(false);
