@@ -219,113 +219,87 @@ export default function ReportsSuite({ initialOrders = [], tenantInfo: propTenan
   const avgTicketSize = telemetry.avgTicket;
 
   const paymentBreakdown = useMemo(() => {
-  return {
-    Cash: telemetry.tenders.cash,
-    UPI: telemetry.tenders.upi,
-    Card: telemetry.tenders.card,
-    Khata: telemetry.tenders.khata
-  };
-}, [telemetry]);
+    return {
+      Cash: telemetry.tenders.cash,
+      UPI: telemetry.tenders.upi,
+      Card: telemetry.tenders.card,
+      Khata: telemetry.tenders.khata
+    };
+  }, [telemetry]);
 
-const outstandingKhata = useMemo(() => {
-  return khataRecords
-    .filter(k => k.status !== 'settled')
-    .reduce((acc, k) => acc + (Number(k.borrowAmount || k.remainingAmount || k.totalBill) || 0), 0);
-}, [khataRecords]);
+  const outstandingKhata = useMemo(() => {
+    return khataRecords
+      .filter(k => k.status !== 'settled')
+      .reduce((acc, k) => acc + (Number(k.borrowAmount || k.remainingAmount || k.totalBill) || 0), 0);
+  }, [khataRecords]);
 
-// Top dishes for overview
-const topDishes = useMemo(() => {
-  const dishSales = {};
-  completedOrders.forEach(ord => {
-    (ord.items || []).forEach(item => {
-      const name = item.name || item.item?.name || 'Unknown Item';
-      const qty = item.quantity || 1;
-      const price = item.price || 0;
-      if (!dishSales[name]) {
-        dishSales[name] = { name, count: 0, revenue: 0 };
-      }
-      dishSales[name].count += qty;
-      dishSales[name].revenue += (qty * price);
+  // Top dishes for overview
+  const topDishes = useMemo(() => {
+    const dishSales = {};
+    completedOrders.forEach(ord => {
+      (ord.items || []).forEach(item => {
+        const name = item.name || item.item?.name || 'Unknown Item';
+        const qty = item.quantity || 1;
+        const price = item.price || 0;
+        if (!dishSales[name]) {
+          dishSales[name] = { name, count: 0, revenue: 0 };
+        }
+        dishSales[name].count += qty;
+        dishSales[name].revenue += (qty * price);
+      });
     });
-  });
-  return Object.values(dishSales).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
-}, [completedOrders]);
+    return Object.values(dishSales).sort((a, b) => b.revenue - a.revenue).slice(0, 5);
+  }, [completedOrders]);
 
-// -------------------------------------------------------------
-// DAILY SALES BREAKDOWN (Requirement 3)
-// -------------------------------------------------------------
-const targetDailyDate = useMemo(() => {
-  const d = new Date();
-  if (dailyMode === 'today') {
+  // -------------------------------------------------------------
+  // DAILY SALES BREAKDOWN (Requirement 3)
+  // -------------------------------------------------------------
+  const targetDailyDate = useMemo(() => {
+    const d = new Date();
+    if (dailyMode === 'today') {
+      return d;
+    }
+    if (dailyMode === 'yesterday') {
+      d.setDate(d.getDate() - 1);
+      return d;
+    }
+    if (dailyMode === 'custom' && customDailyDate) {
+      const [year, month, day] = customDailyDate.split('-').map(Number);
+      return new Date(year, month - 1, day);
+    }
     return d;
-  }
-  if (dailyMode === 'yesterday') {
-    d.setDate(d.getDate() - 1);
-    return d;
-  }
-  if (dailyMode === 'custom' && customDailyDate) {
-    const [year, month, day] = customDailyDate.split('-').map(Number);
-    return new Date(year, month - 1, day);
-  }
-  return d;
-}, [dailyMode, customDailyDate]);
+  }, [dailyMode, customDailyDate]);
 
-const targetDailyDateStr = targetDailyDate.toDateString();
+  const targetDailyDateStr = targetDailyDate.toDateString();
 
-const dailyOrders = useMemo(() => {
-  return orders.filter(ord => {
-    if (!ord.createdAt) return false;
-    const d = new Date(ord.createdAt);
-    return d.toDateString() === targetDailyDateStr;
-  });
-}, [orders, targetDailyDateStr]);
+  const dailyOrders = useMemo(() => {
+    return orders.filter(ord => {
+      if (!ord.createdAt) return false;
+      const d = new Date(ord.createdAt);
+      return d.toDateString() === targetDailyDateStr;
+    });
+  }, [orders, targetDailyDateStr]);
 
-const dailyCompletedOrders = useMemo(() => dailyOrders.filter(o => o.status === 'completed'), [dailyOrders]);
-const dailyGrossRevenue = useMemo(() => dailyCompletedOrders.reduce((sum, o) => sum + getOrderAmount(o), 0), [dailyCompletedOrders]);
-const dailyNetSales = useMemo(() => {
-  return dailyCompletedOrders.reduce((sum, o) => {
-    if (o.subtotal) return sum + Number(o.subtotal);
-    if (o.subTotal) return sum + Number(o.subTotal);
-    const gross = getOrderAmount(o);
-    const tax = Number(o.taxAmount || 0);
-    return sum + (tax > 0 ? (gross - tax) : Math.round(gross / 1.05));
-  }, 0);
-}, [dailyCompletedOrders]);
-const dailyTotalOrderCount = dailyOrders.length;
-const dailyCompletedCount = dailyCompletedOrders.length;
-const dailyCancelledCount = useMemo(() => dailyOrders.filter(o => o.status === 'cancelled').length, [dailyOrders]);
-const dailyAvgTicket = dailyCompletedCount > 0 ? Math.round(dailyNetSales / dailyCompletedCount) : 0;
-const dailyTelemetry = useMemo(() => {
-  return computeFinancialTelemetry(dailyOrders, tenantInfo?.taxSettings || tenantInfo?.settings || {});
-}, [dailyOrders, tenantInfo]);
+  const dailyTelemetry = useMemo(() => {
+    return computeFinancialTelemetry(dailyOrders, tenantInfo?.taxSettings || tenantInfo?.settings || {});
+  }, [dailyOrders, tenantInfo]);
 
-const dailyCompletedOrders = dailyTelemetry.completedOrders;
-const dailyGrossRevenue = dailyTelemetry.grossSales;
-const dailyNetSales = dailyTelemetry.netSales;
-const dailyTotalOrderCount = dailyTelemetry.totalRegisteredCount;
-const dailyCompletedCount = dailyTelemetry.completedCount;
-const dailyCancelledCount = dailyTelemetry.cancelledCount;
-const dailyAvgTicket = dailyTelemetry.avgTicket;
+  const dailyCompletedOrders = dailyTelemetry.completedOrders;
+  const dailyGrossRevenue = dailyTelemetry.grossSales;
+  const dailyNetSales = dailyTelemetry.netSales;
+  const dailyTotalOrderCount = dailyTelemetry.totalRegisteredCount;
+  const dailyCompletedCount = dailyTelemetry.completedCount;
+  const dailyCancelledCount = dailyTelemetry.cancelledCount;
+  const dailyAvgTicket = dailyTelemetry.avgTicket;
 
-const dailyPaymentSplit = useMemo(() => {
-  const pb = { Cash: 0, UPI: 0, Card: 0, Khata: 0 };
-  dailyCompletedOrders.forEach(ord => {
-    const method = (ord.paymentMethod || 'Cash').toLowerCase();
-    const amt = getOrderAmount(ord);
-    if (method.includes('upi') || method.includes('gpay')) pb.UPI += amt;
-    else if (method.includes('card')) pb.Card += amt;
-    else if (method.includes('khata') || method.includes('borrow')) pb.Khata += amt;
-    else pb.Cash += amt;
-  });
-  return pb;
-}, [dailyCompletedOrders]);
+  const dailyPaymentSplit = useMemo(() => {
 return {
   Cash: dailyTelemetry.tenders.cash,
   UPI: dailyTelemetry.tenders.upi,
   Card: dailyTelemetry.tenders.card,
   Khata: dailyTelemetry.tenders.khata
 };
-  }, [dailyTelemetry]);
+}, [dailyTelemetry]);
 
 // Date-filtered breakdown of items sold on that specific day
 const dailyDishBreakdown = useMemo(() => {

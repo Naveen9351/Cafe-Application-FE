@@ -1318,15 +1318,6 @@ export default function AdminPanel() {
         const method = String(o.paymentMethod || '').toLowerCase();
         const isOnline = method.includes('upi') || method.includes('online') || method.includes('card') || o.orderType === 'online' || o.orderType === 'qr';
 
-        // Only realize sales breakdown for orders that have actually been paid!
-        if (isPaid) {
-          if (isOnline) {
-            onlineSales += amt;
-            onlineOrdersCount += 1;
-          } else if (method.includes('cash') || !method) {
-            cashSales += amt;
-            cashOrdersCount += 1;
-          }
           if (isOnline) {
             onlineSales += amt;
             onlineOrdersCount += 1;
@@ -1335,29 +1326,16 @@ export default function AdminPanel() {
             cashOrdersCount += 1;
           }
 
-          if (method.includes('upi') || method.includes('gpay') || method.includes('phonepe') || method.includes('paytm') || method.includes('qr') || method.includes('online')) {
-            paymentBreakdown.UPI += amt;
-            paymentCounts.UPI += 1;
-          } else if (method.includes('card') || method.includes('debit') || method.includes('credit')) {
-            paymentBreakdown.Card += amt;
-            paymentCounts.Card += 1;
-          } else if (method.includes('khata') || method.includes('borrow') || method.includes('ledger')) {
-            paymentBreakdown.Khata += amt;
-            paymentCounts.Khata += 1;
-          } else {
-            paymentBreakdown.Cash += amt;
-            paymentCounts.Cash += 1;
-          }
-          if (method.includes('upi') || method.includes('gpay') || method.includes('phonepe') || method.includes('paytm') || method.includes('qr') || method.includes('online')) {
-            paymentCounts.UPI += 1;
-          } else if (method.includes('card') || method.includes('debit') || method.includes('credit')) {
-            paymentCounts.Card += 1;
-          } else if (method.includes('khata') || method.includes('borrow') || method.includes('ledger')) {
-            paymentCounts.Khata += 1;
-          } else {
-            paymentCounts.Cash += 1;
-          }
-        });
+      if (method.includes('upi') || method.includes('gpay') || method.includes('phonepe') || method.includes('paytm') || method.includes('qr') || method.includes('online')) {
+        paymentCounts.UPI += 1;
+      } else if (method.includes('card') || method.includes('debit') || method.includes('credit')) {
+        paymentCounts.Card += 1;
+      } else if (method.includes('khata') || method.includes('borrow') || method.includes('ledger')) {
+        paymentCounts.Khata += 1;
+      } else {
+        paymentCounts.Cash += 1;
+      }
+    });
 
       const occupiedTablesList = tables.filter(t => {
         const rawNum = String(t.tableNumber || '').trim().toLowerCase();
