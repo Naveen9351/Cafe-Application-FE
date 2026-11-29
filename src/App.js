@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'r
 import { CartProvider } from './context/CartContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Login from './components/Login';
+import ResetPassword from './components/ResetPassword';
 import LandingPage from './components/LandingPage';
 import PageLoader from './components/PageLoader';
 import ScrollToTop from './components/common/ScrollToTop';
@@ -11,7 +12,7 @@ import LandingChatbot from './components/LandingChatbot';
 import LeadCaptureModal from './components/interactive/LeadCaptureModal';
 import AuthCallback from './components/AuthCallback';
 import { isBillingOrAdminSubdomain } from './utils/subdomain';
-import PWAOpenChooserModal from './components/pwa/PWAOpenChooserModal';
+// import PWAOpenChooserModal from './components/pwa/PWAOpenChooserModal';
 import AutoUpdateNotification from './components/common/AutoUpdateNotification';
 
 // Route-level code splitting for non-landing pages (reduces initial JS payload by ~70%)
@@ -51,21 +52,8 @@ export const isDesktopApp = () => {
   );
 };
 
-// Subdomain Route Guard:
-// If accessed via billing.dineviq.com, only / and /login are allowed.
-// Any other route (e.g. /super-admin, /admin, /menu, /pricing) redirects to www.dineviq.com
+// Subdomain Route Guard (Main app lives directly on billing.dineviq.com)
 const SubdomainGuard = () => {
-  const location = useLocation();
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && isBillingOrAdminSubdomain()) {
-      const pathname = location.pathname.toLowerCase();
-      if (pathname !== '/' && pathname !== '/login') {
-        window.location.replace(`https://www.dineviq.com${location.pathname}${location.search}`);
-      }
-    }
-  }, [location]);
-
   return null;
 };
 
@@ -79,12 +67,6 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
     return <PageLoader duration={400} />;
   }
 
-  // If on billing.dineviq.com, all operational dashboards MUST run on www.dineviq.com
-  if (typeof window !== 'undefined' && isBillingOrAdminSubdomain()) {
-    window.location.replace(`https://www.dineviq.com${window.location.pathname}${window.location.search}`);
-    return null;
-  }
-
   if (!loading && !user) {
     return <Navigate to="/login" replace />;
   }
@@ -93,19 +75,13 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
   const userRole = (user?.role || 'staff').toLowerCase();
 
   if (!loading && user && !effectiveRoles.includes(userRole) && userRole !== 'super_admin') {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/login" replace />;
   }
 
   return children;
 };
 
-// Home Route:
-// 1. If on billing.dineviq.com:
-//    - If logged in -> redirect to www.dineviq.com/super-admin (or /admin/dashboard)
-//    - If not logged in -> render Login form at root
-// 2. If on main domain (www.dineviq.com / dineviq.com / localhost):
-//    - If logged in -> redirect to /super-admin (or /admin/dashboard)
-//    - If not logged in -> render LandingPage
+// Home Route: Main app starts directly at Login screen (or Dashboard if already logged in)
 const HomeRoute = () => {
   const { user, loading } = useAuth();
 
@@ -113,37 +89,11 @@ const HomeRoute = () => {
     return <PageLoader duration={400} />;
   }
 
-  // On billing.dineviq.com
-  if (isBillingOrAdminSubdomain()) {
-    if (user) {
-      const dest = user.role === 'super_admin' ? '/super-admin' : '/admin/dashboard';
-      if (typeof window !== 'undefined') {
-        window.location.replace(`https://www.dineviq.com${dest}`);
-        return <PageLoader duration={300} />;
-      }
-      return <Navigate to={dest} replace />;
-    }
-    return <Login />;
-  }
-
-  // Desktop application
-  if (isDesktopApp()) {
-    if (user) {
-      return <Navigate to={user.role === 'super_admin' ? '/super-admin' : '/admin/dashboard'} replace />;
-    }
-    return <Login />;
-  }
-
-  // On main domain (www.dineviq.com / dineviq.com / localhost)
-  // If user is already logged in, go straight to their dashboard
   if (user) {
-    if (user.role === 'super_admin') {
-      return <Navigate to="/super-admin" replace />;
-    }
-    return <Navigate to="/admin/dashboard" replace />;
+    return <Navigate to={user.role === 'super_admin' ? '/super-admin' : '/admin/dashboard'} replace />;
   }
 
-  return <LandingPage />;
+  return <Login />;
 };
 
 // Public Only Route: Prevents logged-in users from seeing the login screen on back / re-open
@@ -156,20 +106,13 @@ const PublicOnlyRoute = ({ children }) => {
 
   if (user) {
     const dest = user.role === 'super_admin' ? '/super-admin' : '/admin/dashboard';
-    if (typeof window !== 'undefined' && isBillingOrAdminSubdomain()) {
-      window.location.replace(`https://www.dineviq.com${dest}`);
-      return <PageLoader duration={300} />;
-    }
     return <Navigate to={dest} replace />;
   }
 
   return children;
 };
 
-// Dedicated Login Route:
-// 1. If user already logged in -> redirect to dashboard on www.dineviq.com
-// 2. If on main domain in production -> redirect to billing.dineviq.com/login
-// 3. Otherwise (on billing subdomain or local dev) -> render Login
+// Dedicated Login Route
 const LoginRoute = () => {
   const { user, loading } = useAuth();
 
@@ -179,14 +122,8 @@ const LoginRoute = () => {
 
   if (user) {
     const dest = user.role === 'super_admin' ? '/super-admin' : '/admin/dashboard';
-    if (typeof window !== 'undefined' && isBillingOrAdminSubdomain()) {
-      window.location.replace(`https://www.dineviq.com${dest}`);
-      return <PageLoader duration={300} />;
-    }
     return <Navigate to={dest} replace />;
   }
-
-
 
   return <Login />;
 };
@@ -210,6 +147,7 @@ function AppRoutes() {
 
         {/* Auth Routes */}
         <Route path="/login" element={<LoginRoute />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/admin/login" element={<Navigate to="/login" replace />} />
         <Route
           path="/register"
@@ -306,7 +244,7 @@ const PublicChatbotWrapper = () => {
   }
 
   // Hide on authentication screens (clean enterprise login)
-  if (pathname === '/login' || pathname === '/register') {
+  if (pathname === '/' || pathname === '/login' || pathname === '/register' || pathname === '/reset-password') {
     return null;
   }
 
@@ -349,7 +287,7 @@ function App() {
           <ScrollToTop />
           <AppRoutes />
           <PublicChatbotWrapper />
-          <PWAOpenChooserModal />
+          {/* <PWAOpenChooserModal /> */}
           <AutoUpdateNotification />
         </Router>
       </CartProvider>

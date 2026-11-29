@@ -9,7 +9,7 @@ import {
     Activity, TrendingUp, Globe, Smartphone, Laptop, Search, RefreshCw, Eye, ArrowUpRight, Filter,
     SlidersHorizontal, PowerOff, Power,
     Compass, Send, Link as LinkIcon, Copy, UserCheck, DollarSign, Sparkles,
-    Edit3, KeyRound, EyeOff
+    Edit3, KeyRound, EyeOff, ChevronDown, Check
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import toast, { Toaster } from 'react-hot-toast';
@@ -17,6 +17,54 @@ import { API_URL as API } from '../config/api';
 import { getSharedAuth } from '../utils/authStorage';
 import { TableRowSkeleton } from './common/SkeletonLoader';
 import { CUSTOM_ADDONS, PLAN_TIERS } from '../config/subscriptionPlans';
+
+const PLAN_OPTIONS = [
+    {
+        id: 'starter',
+        badge: '🚀',
+        name: 'Starter Plan',
+        price: '₹499/mo',
+        accentColor: '#2563eb',
+        bgColor: '#eff6ff',
+        desc: 'Counter POS, Menu, Orders, Dashboard & Settings'
+    },
+    {
+        id: 'growth',
+        badge: '★',
+        name: 'Growth Plan',
+        price: '₹799/mo',
+        accentColor: '#ea580c',
+        bgColor: '#fff7ed',
+        desc: 'Starter + Table Suite (QR, KDS, Temp, Layout) + Khata + Item Summary'
+    },
+    {
+        id: 'pro',
+        badge: '■',
+        name: 'Pro Plan',
+        price: '₹999/mo',
+        accentColor: '#7c3aed',
+        bgColor: '#faf5ff',
+        desc: 'All 16 Modules Unlocked (Full Enterprise Suite)'
+    },
+    {
+        id: 'custom',
+        badge: '⚙️',
+        name: 'Custom Plan',
+        price: 'Base ₹499 + Add-ons',
+        accentColor: '#0891b2',
+        bgColor: '#ecfeff',
+        desc: 'Pick only the modular add-ons your business needs'
+    },
+    {
+        id: 'free_trial',
+        badge: '🎁',
+        name: '14-Day Free Trial',
+        price: '₹0 (Free)',
+        accentColor: '#059669',
+        bgColor: '#ecfdf5',
+        desc: 'Zero-cost evaluation period with modular or full access'
+    }
+];
 
 const SuperAdminDashboard = () => {
     const [tenants, setTenants] = useState([]);
@@ -96,6 +144,9 @@ const SuperAdminDashboard = () => {
         sendEmailNotification: false
     });
     const [showEditPassword, setShowEditPassword] = useState(false);
+    const [editUserActiveTab, setEditUserActiveTab] = useState('profile'); // 'profile' | 'plan'
+    const [planDropdownOpen, setPlanDropdownOpen] = useState(false);
+    const [isSendingResetEmail, setIsSendingResetEmail] = useState(false);
     const [isSavingUser, setIsSavingUser] = useState(false);
     const [showResetResultModal, setShowResetResultModal] = useState(false);
     const [resetResultInfo, setResetResultInfo] = useState(null);
@@ -465,6 +516,9 @@ const SuperAdminDashboard = () => {
             trialFeatureMode: (mappedPlan === 'free_trial' && currentAddons.length > 0) ? 'custom' : 'all'
         });
         setShowEditPassword(false);
+        setEditUserActiveTab('profile');
+        setPlanDropdownOpen(false);
+        setIsSendingResetEmail(false);
         setShowEditUserModal(true);
     };
 
@@ -520,34 +574,43 @@ const SuperAdminDashboard = () => {
     };
 
     const handleSendResetPasswordEmail = async (tenant) => {
-        const targetEmail = tenant.adminEmail || tenant.email;
-        const confirmMsg = `Send password reset email to ${targetEmail} for "${tenant.name}"?`;
+        const targetEmail = (editUserForm.email && editUserForm.email.trim()) || tenant.adminEmail || tenant.email;
+        const targetCafeName = (editUserForm.cafeName && editUserForm.cafeName.trim()) || tenant.name;
+
+        // Strict email regex validation
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+        if (!targetEmail || !emailRegex.test(targetEmail)) {
+            toast.error('Please enter a valid email address (e.g. name@domain.com)');
+            return;
+        }
+
+        const confirmMsg = `Dispatch secure password reset link to ${targetEmail} for "${targetCafeName}"?`;
         if (!window.confirm(confirmMsg)) return;
 
-        const toastId = toast.loading(`Dispatching reset email to ${targetEmail}...`);
+        setIsSendingResetEmail(true);
+        const toastId = toast.loading(`Dispatching reset link to ${targetEmail}...`);
         try {
             const { sharedToken } = getSharedAuth();
             const token = sharedToken || localStorage.getItem('token');
-            const res = await axios.post(`${API}/tenants/${tenant._id}/send-reset-password`, {}, {
+            const res = await axios.post(`${API}/tenants/${tenant._id}/send-reset-password`, {
+                email: editUserForm.email ? editUserForm.email.trim() : undefined,
+                adminName: editUserForm.adminName ? editUserForm.adminName.trim() : undefined,
+                cafeName: editUserForm.cafeName ? editUserForm.cafeName.trim() : undefined,
+                password: editUserForm.password ? editUserForm.password.trim() : undefined
+            }, {
                 headers: { 'x-auth-token': token, 'Authorization': `Bearer ${token}` }
             });
 
             toast.dismiss(toastId);
-            toast.success(`Password reset email sent to ${targetEmail}!`, { duration: 5000 });
-            
-            if (res.data?.tempPassword) {
-                setResetResultInfo({
-                    tenantName: tenant.name,
-                    email: targetEmail,
-                    tempPassword: res.data.tempPassword
-                });
-                setShowResetResultModal(true);
-            }
+            toast.success(`Password reset link dispatched to ${targetEmail}!`, { duration: 5000 });
+
             fetchTenantsAndLeads();
         } catch (err) {
             toast.dismiss(toastId);
             console.error('Reset password email error:', err);
-            toast.error(err.response?.data?.error || 'Failed to dispatch password reset email');
+            toast.error(err.response?.data?.error || 'Failed to dispatch reset link email');
+        } finally {
+            setIsSendingResetEmail(false);
         }
     };
 
@@ -558,9 +621,9 @@ const SuperAdminDashboard = () => {
             rand += chars.charAt(Math.floor(Math.random() * chars.length));
         }
         const genPass = `Dine#${rand}`;
-        setEditUserForm(prev => ({ ...prev, password: genPass }));
+        setEditUserForm(prev => ({ ...prev, password: genPass, sendEmailNotification: true }));
         setShowEditPassword(true);
-        toast.success('Generated new password!');
+        toast.success(`Generated: ${genPass}`);
     };
 
     const handleExploreCafe = async (tenant) => {
@@ -746,7 +809,7 @@ const SuperAdminDashboard = () => {
         }
     };
 
-        // Pro-rata refund calculator for any subscription or history log
+    // Pro-rata refund calculator for any subscription or history log
     const calculateRefundDetails = (subOrLog) => {
         if (!subOrLog) return { remainingDays: 0, usedDays: 0, totalDays: 0, refundAmount: 0, dailyRate: 0 };
 
@@ -1229,1532 +1292,1532 @@ const SuperAdminDashboard = () => {
 
                     {/* SECTION 1: REGISTERED CAFES */}
                     <AnimatePresence mode="wait">
-                    {activeTab === 'businesses' && (
-                        <motion.div
-                            key="businesses"
-                            initial={{ opacity: 0, y: 14 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -8 }}
-                            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                        >
-                        {(() => {
-                        const totalTenantsPages = Math.max(1, Math.ceil(tenants.length / tenantsPerPage));
-                        const paginatedTenants = tenants.slice((tenantsPage - 1) * tenantsPerPage, tenantsPage * tenantsPerPage);
+                        {activeTab === 'businesses' && (
+                            <motion.div
+                                key="businesses"
+                                initial={{ opacity: 0, y: 14 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -8 }}
+                                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                            >
+                                {(() => {
+                                    const totalTenantsPages = Math.max(1, Math.ceil(tenants.length / tenantsPerPage));
+                                    const paginatedTenants = tenants.slice((tenantsPage - 1) * tenantsPerPage, tenantsPage * tenantsPerPage);
 
-                        return (
-                            <div className={styles.tableSection}>
-                                <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <div>
-                                        <h2>Registered Cafes ({tenants.length})</h2>
-                                    </div>
-
-                                </div>
-
-                                <div className={styles.tableWrapper}>
-                                    <table className={styles.table}>
-                                        <thead>
-                                            <tr>
-                                                <th>Cafe & Owner</th>
-                                                <th>Contact</th>
-                                                <th>Current Plan</th>
-                                                <th>Status</th>
-                                                <th>Expiry Date</th>
-                                                <th>Actions</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {loading ? (
-                                                <TableRowSkeleton rows={5} cols={6} />
-                                            ) : paginatedTenants.length === 0 ? (
-                                                <tr>
-                                                    <td colSpan={6} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>
-                                                        No cafes registered yet.
-                                                    </td>
-                                                </tr>
-                                            ) : (
-                                                paginatedTenants.map((tenant, idx) => {
-                                                    const sub = tenant.subscription || {};
-                                                    const now = new Date();
-                                                    const endDate = sub.endDate ? new Date(sub.endDate) : null;
-                                                    const daysLeft = endDate ? Math.ceil((endDate - now) / (1000 * 60 * 60 * 24)) : null;
-
-                                                    const isExpiring3Days = daysLeft !== null && daysLeft >= 0 && daysLeft <= 3 && sub.isActive;
-                                                    const isExpired = endDate && endDate < now;
-
-                                                    return (
-                                                        <motion.tr
-                                                            key={tenant._id}
-                                                            initial={{ opacity: 0, y: 8 }}
-                                                            animate={{ opacity: 1, y: 0 }}
-                                                            transition={{ duration: 0.22, delay: Math.min(idx * 0.03, 0.3) }}
-                                                        >
-                                                            <td>
-                                                                <div className={styles.tenantName}>{tenant.name}</div>
-                                                                <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-                                                                    {tenant.adminName || tenant.ownerName || 'Admin'}
-                                                                </div>
-                                                            </td>
-                                                            <td>
-                                                                <div style={{ color: '#0f172a', fontWeight: 600, fontSize: '12px' }}>{tenant.email}</div>
-                                                                <div style={{ color: '#64748b', fontSize: '11px' }}>{tenant.phone || '—'}</div>
-                                                            </td>
-                                                            <td>
-                                                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                                                                    <span className={`${styles.badge} ${styles.planBadge}`}>
-                                                                        {sub.plan ? sub.plan.replace('_', ' ').toUpperCase() : 'NO PLAN'}
-                                                                    </span>
-                                                                    <span style={{ fontSize: '11px', fontWeight: 600, color: '#334155' }}>
-                                                                        ₹{sub.price !== undefined ? Number(sub.price).toLocaleString('en-IN') : 0}
-                                                                    </span>
-                                                                </div>
-                                                            </td>
-                                                            <td>
-                                                                {!sub.isActive ? (
-                                                                    <span className={styles.badge} style={{ background: '#fee2e2', color: '#dc2626' }}>
-                                                                        Deactivated
-                                                                    </span>
-                                                                ) : isExpiring3Days ? (
-                                                                    <span className={styles.badge} style={{ background: '#fef3c7', color: '#d97706', border: '1px solid #fcd34d' }}>
-                                                                        ⚠️ Expiring ({daysLeft}d)
-                                                                    </span>
-                                                                ) : isExpired ? (
-                                                                    <span className={styles.badge} style={{ background: '#fee2e2', color: '#dc2626' }}>
-                                                                        Expired
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className={styles.badge} style={{ background: '#dcfce7', color: '#166534' }}>
-                                                                        Active ({daysLeft !== null ? `${daysLeft}d` : 'Unlimited'})
-                                                                    </span>
-                                                                )}
-                                                            </td>
-                                                            <td style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>
-                                                                {endDate ? endDate.toLocaleDateString('en-IN') : 'N/A'}
-                                                            </td>
-                                                            <td>
-                                                                <div style={{ display: 'inline-flex', gap: '5px', alignItems: 'center' }}>
-                                                                    <button
-                                                                        type="button"
-                                                                        className={styles.exploreBtn}
-                                                                        onClick={() => handleExploreCafe(tenant)}
-                                                                        title="Explore Cafe Revenue, Orders & Analytics"
-                                                                    >
-                                                                        <Compass size={13} />
-                                                                    </button>
-
-                                                                    <button
-                                                                        type="button"
-                                                                        className={styles.editUserBtn}
-                                                                        onClick={() => handleOpenEditUserModal(tenant)}
-                                                                        title="Edit Cafe Details, Plan & Password"
-                                                                    >
-                                                                        <Edit3 size={13} />
-                                                                    </button>
-
-                                                                    {sub.isActive ? (
-                                                                        <button
-                                                                            type="button"
-                                                                            className={styles.deactivateIconBtn}
-                                                                            onClick={() => handleDeactivatePlan(tenant)}
-                                                                            title="Deactivate Plan"
-                                                                        >
-                                                                            <PowerOff size={13} />
-                                                                        </button>
-                                                                    ) : (
-                                                                        <button
-                                                                            type="button"
-                                                                            className={styles.activateIconBtn}
-                                                                            onClick={() => handleOpenEditUserModal(tenant)}
-                                                                            title="Activate / Configure Plan"
-                                                                        >
-                                                                            <Zap size={13} />
-                                                                        </button>
-                                                                    )}
-
-                                                                    <button
-                                                                        type="button"
-                                                                        className={styles.historyBtn}
-                                                                        onClick={() => handleViewHistory(tenant)}
-                                                                        title="View Plan History"
-                                                                    >
-                                                                        <History size={13} />
-                                                                    </button>
-
-                                                                    <button
-                                                                        type="button"
-                                                                        className={styles.deleteBtn}
-                                                                        onClick={() => handleDeleteTenant(tenant._id, tenant.name)}
-                                                                        title="Delete Tenant"
-                                                                    >
-                                                                        <Trash2 size={13} />
-                                                                    </button>
-                                                                </div>
-                                                            </td>
-                                                        </motion.tr>
-                                                    );
-                                                })
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                {/* PAGINATION CONTROLS */}
-                                {tenants.length > 0 && (
-                                    <div className={styles.paginationBar}>
-                                        <div className={styles.paginationInfo}>
-                                            Showing <strong>{Math.min((tenantsPage - 1) * tenantsPerPage + 1, tenants.length)}</strong> to <strong>{Math.min(tenantsPage * tenantsPerPage, tenants.length)}</strong> of <strong>{tenants.length}</strong> cafes
-                                        </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: '#64748b' }}>
-                                                <span>Per page:</span>
-                                                <select
-                                                    className={styles.pageSizeSelect}
-                                                    value={tenantsPerPage}
-                                                    onChange={(e) => {
-                                                        setTenantsPerPage(Number(e.target.value));
-                                                        setTenantsPage(1);
-                                                    }}
-                                                >
-                                                    <option value={5}>5</option>
-                                                    <option value={8}>8</option>
-                                                    <option value={10}>10</option>
-                                                    <option value={20}>20</option>
-                                                </select>
-                                            </div>
-                                            <div className={styles.paginationControls}>
-                                                <button
-                                                    type="button"
-                                                    className={styles.pageBtn}
-                                                    disabled={tenantsPage === 1}
-                                                    onClick={() => setTenantsPage(p => Math.max(1, p - 1))}
-                                                    title="Previous Page"
-                                                >
-                                                    <ChevronLeft size={16} />
-                                                </button>
-                                                {Array.from({ length: totalTenantsPages }, (_, i) => i + 1).map(page => (
-                                                    <button
-                                                        key={page}
-                                                        type="button"
-                                                        className={`${styles.pageBtn} ${tenantsPage === page ? styles.activePageBtn : ''}`}
-                                                        onClick={() => setTenantsPage(page)}
-                                                    >
-                                                        {page}
-                                                    </button>
-                                                ))}
-                                                <button
-                                                    type="button"
-                                                    className={styles.pageBtn}
-                                                    disabled={tenantsPage === totalTenantsPages}
-                                                    onClick={() => setTenantsPage(p => Math.min(totalTenantsPages, p + 1))}
-                                                    title="Next Page"
-                                                >
-                                                    <ChevronRight size={16} />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })()}
-                    </motion.div>
-                    )}
-
-                    {/* SECTION: ONBOARDING & CAFE APPLICATIONS QUEUE */}
-                    {activeTab === 'onboarding' && (
-                        <motion.div
-                            key="onboarding"
-                            initial={{ opacity: 0, y: 14 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -8 }}
-                            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                        >
-                        {(() => {
-                        const filteredRequests = onboardingRequests.filter(r => {
-                            if (requestFilter === 'all') return true;
-                            return r.status === requestFilter;
-                        });
-                        const totalReqPages = Math.max(1, Math.ceil(filteredRequests.length / requestsPerPage));
-                        const paginatedRequests = filteredRequests.slice((requestsPage - 1) * requestsPerPage, requestsPage * requestsPerPage);
-
-                        const totalInvPages = Math.max(1, Math.ceil(sentInvitations.length / invitesPerPage));
-                        const paginatedInvites = sentInvitations.slice((invitesPage - 1) * invitesPerPage, invitesPage * invitesPerPage);
-
-                        const pendingCount = onboardingRequests.filter(r => r.status === 'pending_approval').length;
-
-                        return (
-                            <div className={styles.tableSection}>
-                                {/* SUB-TABS: Submitted Applications vs Sent Invitations */}
-                                <div className={styles.subTabContainer}>
-                                    <button
-                                        type="button"
-                                        className={`${styles.subTabBtn} ${activeAppsSubTab === 'submitted' ? styles.subTabBtnActive : ''}`}
-                                        onClick={() => setActiveAppsSubTab('submitted')}
-                                    >
-                                        <UserCheck size={15} />
-                                        <span>Submitted Applications</span>
-                                        <span className={`${styles.subTabBadge} ${activeAppsSubTab === 'submitted' ? (pendingCount > 0 ? styles.subTabBadgeAlert : styles.subTabBadgeActive) : ''}`}>
-                                            {onboardingRequests.length}
-                                        </span>
-                                        {pendingCount > 0 && (
-                                            <span style={{ background: '#059669', color: '#fff', fontSize: '9px', fontWeight: 700, padding: '1px 6px', borderRadius: '100px' }}>
-                                                {pendingCount} Pending Review
-                                            </span>
-                                        )}
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        className={`${styles.subTabBtn} ${activeAppsSubTab === 'invitations' ? styles.subTabBtnActive : ''}`}
-                                        onClick={() => setActiveAppsSubTab('invitations')}
-                                    >
-                                        <Send size={14} />
-                                        <span>Sent Invitations (Awaiting Submission)</span>
-                                        <span className={`${styles.subTabBadge} ${activeAppsSubTab === 'invitations' ? styles.subTabBadgeActive : ''}`}>
-                                            {sentInvitations.length}
-                                        </span>
-                                    </button>
-                                </div>
-
-                                {activeAppsSubTab === 'submitted' ? (
-                                    <>
-                                        {/* TABLE 1: SUBMITTED APPLICATIONS */}
-                                        <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                            <div>
-                                                <h2>Submitted Applications ({filteredRequests.length})</h2>
-
-                                            </div>
-
-                                            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                                                <div className={styles.timeRangeTabs}>
-                                                    {['all', 'pending_approval', 'approved', 'rejected'].map(st => (
-                                                        <button
-                                                            key={st}
-                                                            type="button"
-                                                            className={`${styles.timeRangeBtn} ${requestFilter === st ? styles.timeRangeBtnActive : ''}`}
-                                                            onClick={() => { setRequestFilter(st); setRequestsPage(1); }}
-                                                        >
-                                                            {st === 'all' ? 'All' : st === 'pending_approval' ? 'Pending Approval' : st.toUpperCase()}
-                                                        </button>
-                                                    ))}
+                                    return (
+                                        <div className={styles.tableSection}>
+                                            <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                <div>
+                                                    <h2>Registered Cafes ({tenants.length})</h2>
                                                 </div>
 
-                                                <button
-                                                    type="button"
-                                                    className={styles.inviteTopBtn}
-                                                    onClick={() => {
-                                                        setGeneratedInviteLink('');
-                                                        setShowInviteModal(true);
-                                                    }}
-                                                >
-                                                    <Send size={13} /> New Invite Link
-                                                </button>
                                             </div>
-                                        </div>
 
-                                        <div className={styles.tableWrapper}>
-                                            <table className={styles.table}>
-                                                <thead>
-                                                    <tr>
-                                                        <th>ESTABLISHMENT & OWNER</th>
-                                                        <th>CONTACT INFO</th>
-                                                        <th>CITY / LOCATION</th>
-                                                        <th>SOURCE</th>
-                                                        <th>STATUS</th>
-                                                        <th>SUBMITTED</th>
-                                                        <th>ACTIONS</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {paginatedRequests.length === 0 ? (
+                                            <div className={styles.tableWrapper}>
+                                                <table className={styles.table}>
+                                                    <thead>
                                                         <tr>
-                                                            <td colSpan="7" style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
-                                                                <UserCheck size={32} style={{ display: 'block', margin: '0 auto 8px', opacity: 0.4 }} />
-                                                                No submitted applications found matching filter.
-                                                            </td>
+                                                            <th>Cafe & Owner</th>
+                                                            <th>Contact</th>
+                                                            <th>Current Plan</th>
+                                                            <th>Status</th>
+                                                            <th>Expiry Date</th>
+                                                            <th>Actions</th>
                                                         </tr>
-                                                    ) : (
-                                                        paginatedRequests.map(req => {
-                                                            const isPending = req.status === 'pending_approval';
-                                                            const isApproved = req.status === 'approved';
-                                                            const isRejected = req.status === 'rejected';
+                                                    </thead>
+                                                    <tbody>
+                                                        {loading ? (
+                                                            <TableRowSkeleton rows={5} cols={6} />
+                                                        ) : paginatedTenants.length === 0 ? (
+                                                            <tr>
+                                                                <td colSpan={6} style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>
+                                                                    No cafes registered yet.
+                                                                </td>
+                                                            </tr>
+                                                        ) : (
+                                                            paginatedTenants.map((tenant, idx) => {
+                                                                const sub = tenant.subscription || {};
+                                                                const now = new Date();
+                                                                const endDate = sub.endDate ? new Date(sub.endDate) : null;
+                                                                const daysLeft = endDate ? Math.ceil((endDate - now) / (1000 * 60 * 60 * 24)) : null;
 
-                                                            return (
-                                                                <tr key={req._id}>
-                                                                    <td>
-                                                                        <div className={styles.tenantName}>{req.businessName}</div>
-                                                                        <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-                                                                            {req.ownerName || 'Applicant'}
-                                                                        </div>
-                                                                    </td>
-                                                                    <td>
-                                                                        <div style={{ color: '#0f172a', fontWeight: 600, fontSize: '12px', display: 'flex', alignItems: 'center', gap: 4 }}>
-                                                                            {req.email}
-                                                                            {req.isEmailVerified && (
-                                                                                <CheckCircle2 size={12} color="#059669" title="Email Verified" />
-                                                                            )}
-                                                                        </div>
-                                                                        <div style={{ color: '#64748b', fontSize: '11px' }}>
-                                                                            {req.phone ? `+91 ${req.phone}` : '—'}
-                                                                        </div>
-                                                                    </td>
-                                                                    <td>
-                                                                        <div style={{ fontSize: '12px', color: '#334155', fontWeight: 500 }}>
-                                                                            {req.city || req.address || '—'}
-                                                                        </div>
-                                                                    </td>
-                                                                    <td>
-                                                                        <span className={styles.badge} style={req.source === 'admin_invite' ? { background: '#eef2ff', color: '#4338ca' } : { background: '#f1f5f9', color: '#475569' }}>
-                                                                            {req.source === 'admin_invite' ? 'Admin Invite' : 'Public Sign-up'}
-                                                                        </span>
-                                                                    </td>
-                                                                    <td>
-                                                                        {isPending ? (
-                                                                            <span className={styles.badge} style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
-                                                                                Pending Review
-                                                                            </span>
-                                                                        ) : isApproved ? (
-                                                                            <span className={styles.badge} style={{ background: '#dcfce7', color: '#166534' }}>
-                                                                                Approved & Live
-                                                                            </span>
-                                                                        ) : (
-                                                                            <span className={styles.badge} style={{ background: '#fee2e2', color: '#dc2626' }}>
-                                                                                Rejected
-                                                                            </span>
-                                                                        )}
-                                                                    </td>
-                                                                    <td style={{ fontSize: '11px', color: '#64748b' }}>
-                                                                        {req.submittedAt ? new Date(req.submittedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : (req.createdAt ? new Date(req.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—')}
-                                                                    </td>
-                                                                    <td>
-                                                                        <div style={{ display: 'inline-flex', gap: '5px', alignItems: 'center' }}>
-                                                                            {isPending && (
-                                                                                <>
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        className={styles.approveActionBtn}
-                                                                                        onClick={() => {
-                                                                                            setApprovingRequest(req);
-                                                                                            setApprovePlan(req.requestedPlan || 'free_trial');
-                                                                                            setShowApproveModal(true);
-                                                                                        }}
-                                                                                        title="Approve & Onboard Cafe"
-                                                                                    >
-                                                                                        <CheckCircle2 size={13} />
-                                                                                    </button>
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        className={styles.rejectActionBtn}
-                                                                                        onClick={() => handleRejectRequest(req)}
-                                                                                        title="Reject Application"
-                                                                                    >
-                                                                                        <X size={13} />
-                                                                                    </button>
-                                                                                </>
-                                                                            )}
-                                                                            {isApproved && (
-                                                                                <span style={{ fontSize: '11px', color: '#059669', fontWeight: 600 }}>Active</span>
-                                                                            )}
-                                                                            {isRejected && (
-                                                                                <span style={{ fontSize: '11px', color: '#991b1b', fontWeight: 500 }} title={req.rejectionReason}>Declined</span>
-                                                                            )}
-                                                                            <button
-                                                                                type="button"
-                                                                                className={styles.deleteBtn}
-                                                                                onClick={() => handleDeleteApplication(req)}
-                                                                                title="Delete Application and Associated Records"
-                                                                            >
-                                                                                <Trash2 size={13} />
-                                                                            </button>
-                                                                        </div>
-                                                                    </td>
-                                                                </tr>
-                                                            );
-                                                        })
-                                                    )}
-                                                </tbody>
-                                            </table>
-                                        </div>
+                                                                const isExpiring3Days = daysLeft !== null && daysLeft >= 0 && daysLeft <= 3 && sub.isActive;
+                                                                const isExpired = endDate && endDate < now;
 
-                                        {/* Pagination for Submitted Applications */}
-                                        {filteredRequests.length > 0 && (
-                                            <div className={styles.paginationBar}>
-                                                <div className={styles.paginationInfo}>
-                                                    Showing <strong>{Math.min((requestsPage - 1) * requestsPerPage + 1, filteredRequests.length)}</strong> to <strong>{Math.min(requestsPage * requestsPerPage, filteredRequests.length)}</strong> of <strong>{filteredRequests.length}</strong> applications
-                                                </div>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: '#64748b' }}>
-                                                        <span>Per page:</span>
-                                                        <select
-                                                            className={styles.pageSizeSelect}
-                                                            value={requestsPerPage}
-                                                            onChange={(e) => {
-                                                                setRequestsPerPage(Number(e.target.value));
-                                                                setRequestsPage(1);
-                                                            }}
-                                                        >
-                                                            <option value={5}>5</option>
-                                                            <option value={8}>8</option>
-                                                            <option value={10}>10</option>
-                                                            <option value={20}>20</option>
-                                                        </select>
-                                                    </div>
-                                                    <div className={styles.paginationControls}>
-                                                        <button
-                                                            type="button"
-                                                            className={styles.pageBtn}
-                                                            disabled={requestsPage === 1}
-                                                            onClick={() => setRequestsPage(p => Math.max(1, p - 1))}
-                                                            title="Previous Page"
-                                                        >
-                                                            <ChevronLeft size={16} />
-                                                        </button>
-                                                        {Array.from({ length: totalReqPages }, (_, i) => i + 1).map(page => (
-                                                            <button
-                                                                key={page}
-                                                                type="button"
-                                                                className={`${styles.pageBtn} ${requestsPage === page ? styles.activePageBtn : ''}`}
-                                                                onClick={() => setRequestsPage(page)}
-                                                            >
-                                                                {page}
-                                                            </button>
-                                                        ))}
-                                                        <button
-                                                            type="button"
-                                                            className={styles.pageBtn}
-                                                            disabled={requestsPage === totalReqPages}
-                                                            onClick={() => setRequestsPage(p => Math.min(totalReqPages, p + 1))}
-                                                            title="Next Page"
-                                                        >
-                                                            <ChevronRight size={16} />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
-                                    </>
-                                ) : (
-                                    <>
-                                        {/* TABLE 2: SENT INVITATIONS (Awaiting Cafe Submission) */}
-                                        <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                            <div>
-                                                <h2>Sent Invitations ({sentInvitations.length})</h2>
-
-                                            </div>
-
-                                            <button
-                                                type="button"
-                                                className={styles.inviteTopBtn}
-                                                onClick={() => {
-                                                    setGeneratedInviteLink('');
-                                                    setShowInviteModal(true);
-                                                }}
-                                            >
-                                                <Send size={13} /> Dispatch New Invite
-                                            </button>
-                                        </div>
-
-                                        <div className={styles.tableWrapper}>
-                                            <table className={styles.table}>
-                                                <thead>
-                                                    <tr>
-                                                        <th>INVITED RECIPIENT</th>
-                                                        <th>CAFE / BUSINESS</th>
-                                                        <th>ASSIGNED PLAN</th>
-                                                        <th>DATE SENT</th>
-                                                        <th>INVITATION LINK</th>
-                                                        <th>STATUS</th>
-                                                        <th>ACTIONS</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody>
-                                                    {paginatedInvites.length === 0 ? (
-                                                        <tr>
-                                                            <td colSpan="7" style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
-                                                                <Send size={32} style={{ display: 'block', margin: '0 auto 8px', opacity: 0.4 }} />
-                                                                No pending invitations found. Click "+ Dispatch New Invite" to invite a cafe owner.
-                                                            </td>
-                                                        </tr>
-                                                    ) : (
-                                                        paginatedInvites.map(inv => {
-                                                            const planLabels = {
-                                                                'free_trial': '14-Day Free Trial',
-                                                                '1_month': '1 Month Starter',
-                                                                '6_months': '6 Months Saver',
-                                                                '1_year': '1 Year Ultimate'
-                                                            };
-                                                            const isResending = resendingInviteId === inv._id;
-
-                                                            return (
-                                                                <tr key={inv._id}>
-                                                                    <td>
-                                                                        <div style={{ color: '#0f172a', fontWeight: 600, fontSize: '12px' }}>
-                                                                            {inv.email}
-                                                                        </div>
-                                                                        {inv.ownerName && (
-                                                                            <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                                                                {inv.ownerName}
+                                                                return (
+                                                                    <motion.tr
+                                                                        key={tenant._id}
+                                                                        initial={{ opacity: 0, y: 8 }}
+                                                                        animate={{ opacity: 1, y: 0 }}
+                                                                        transition={{ duration: 0.22, delay: Math.min(idx * 0.03, 0.3) }}
+                                                                    >
+                                                                        <td>
+                                                                            <div className={styles.tenantName}>{tenant.name}</div>
+                                                                            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                                                                                {tenant.adminName || tenant.ownerName || 'Admin'}
                                                                             </div>
-                                                                        )}
-                                                                    </td>
-                                                                    <td>
-                                                                        <div className={styles.tenantName}>
-                                                                            {inv.businessName || 'Cafe Partner'}
-                                                                        </div>
-                                                                        {inv.phone && inv.phone !== '0000000000' && (
-                                                                            <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                                                                +91 {inv.phone}
+                                                                        </td>
+                                                                        <td>
+                                                                            <div style={{ color: '#0f172a', fontWeight: 600, fontSize: '12px' }}>{tenant.email}</div>
+                                                                            <div style={{ color: '#64748b', fontSize: '11px' }}>{tenant.phone || '—'}</div>
+                                                                        </td>
+                                                                        <td>
+                                                                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                                                                <span className={`${styles.badge} ${styles.planBadge}`}>
+                                                                                    {sub.plan ? sub.plan.replace('_', ' ').toUpperCase() : 'NO PLAN'}
+                                                                                </span>
+                                                                                <span style={{ fontSize: '11px', fontWeight: 600, color: '#334155' }}>
+                                                                                    ₹{sub.price !== undefined ? Number(sub.price).toLocaleString('en-IN') : 0}
+                                                                                </span>
                                                                             </div>
-                                                                        )}
-                                                                    </td>
-                                                                    <td>
-                                                                        <span className={styles.badge} style={{ background: '#f1f5f9', color: '#334155', fontWeight: 600 }}>
-                                                                            {planLabels[inv.requestedPlan] || inv.requestedPlan || 'Free Trial'}
-                                                                        </span>
-                                                                    </td>
-                                                                    <td style={{ fontSize: '11px', color: '#64748b' }}>
-                                                                        {new Date(inv.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                                                                    </td>
-                                                                    <td>
-                                                                        {inv.inviteToken ? (
-                                                                            <div className={styles.inviteUrlBox}>
-                                                                                <span>...{inv.inviteToken.slice(-10)}</span>
+                                                                        </td>
+                                                                        <td>
+                                                                            {!sub.isActive ? (
+                                                                                <span className={styles.badge} style={{ background: '#fee2e2', color: '#dc2626' }}>
+                                                                                    Deactivated
+                                                                                </span>
+                                                                            ) : isExpiring3Days ? (
+                                                                                <span className={styles.badge} style={{ background: '#fef3c7', color: '#d97706', border: '1px solid #fcd34d' }}>
+                                                                                    ⚠️ Expiring ({daysLeft}d)
+                                                                                </span>
+                                                                            ) : isExpired ? (
+                                                                                <span className={styles.badge} style={{ background: '#fee2e2', color: '#dc2626' }}>
+                                                                                    Expired
+                                                                                </span>
+                                                                            ) : (
+                                                                                <span className={styles.badge} style={{ background: '#dcfce7', color: '#166534' }}>
+                                                                                    Active ({daysLeft !== null ? `${daysLeft}d` : 'Unlimited'})
+                                                                                </span>
+                                                                            )}
+                                                                        </td>
+                                                                        <td style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>
+                                                                            {endDate ? endDate.toLocaleDateString('en-IN') : 'N/A'}
+                                                                        </td>
+                                                                        <td>
+                                                                            <div style={{ display: 'inline-flex', gap: '5px', alignItems: 'center' }}>
                                                                                 <button
                                                                                     type="button"
-                                                                                    className={styles.copyMiniBtn}
-                                                                                    onClick={() => handleCopyInviteLink(inv.inviteToken)}
-                                                                                    title="Copy full invite URL to clipboard"
+                                                                                    className={styles.exploreBtn}
+                                                                                    onClick={() => handleExploreCafe(tenant)}
+                                                                                    title="Explore Cafe Revenue, Orders & Analytics"
                                                                                 >
-                                                                                    <Copy size={11} /> Copy
+                                                                                    <Compass size={13} />
+                                                                                </button>
+
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className={styles.editUserBtn}
+                                                                                    onClick={() => handleOpenEditUserModal(tenant)}
+                                                                                    title="Edit Cafe Details, Plan & Password"
+                                                                                >
+                                                                                    <Edit3 size={13} />
+                                                                                </button>
+
+                                                                                {sub.isActive ? (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        className={styles.deactivateIconBtn}
+                                                                                        onClick={() => handleDeactivatePlan(tenant)}
+                                                                                        title="Deactivate Plan"
+                                                                                    >
+                                                                                        <PowerOff size={13} />
+                                                                                    </button>
+                                                                                ) : (
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        className={styles.activateIconBtn}
+                                                                                        onClick={() => handleOpenEditUserModal(tenant)}
+                                                                                        title="Activate / Configure Plan"
+                                                                                    >
+                                                                                        <Zap size={13} />
+                                                                                    </button>
+                                                                                )}
+
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className={styles.historyBtn}
+                                                                                    onClick={() => handleViewHistory(tenant)}
+                                                                                    title="View Plan History"
+                                                                                >
+                                                                                    <History size={13} />
+                                                                                </button>
+
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className={styles.deleteBtn}
+                                                                                    onClick={() => handleDeleteTenant(tenant._id, tenant.name)}
+                                                                                    title="Delete Tenant"
+                                                                                >
+                                                                                    <Trash2 size={13} />
                                                                                 </button>
                                                                             </div>
-                                                                        ) : (
-                                                                            <span style={{ fontSize: '11px', color: '#94a3b8' }}>—</span>
+                                                                        </td>
+                                                                    </motion.tr>
+                                                                );
+                                                            })
+                                                        )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+
+                                            {/* PAGINATION CONTROLS */}
+                                            {tenants.length > 0 && (
+                                                <div className={styles.paginationBar}>
+                                                    <div className={styles.paginationInfo}>
+                                                        Showing <strong>{Math.min((tenantsPage - 1) * tenantsPerPage + 1, tenants.length)}</strong> to <strong>{Math.min(tenantsPage * tenantsPerPage, tenants.length)}</strong> of <strong>{tenants.length}</strong> cafes
+                                                    </div>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: '#64748b' }}>
+                                                            <span>Per page:</span>
+                                                            <select
+                                                                className={styles.pageSizeSelect}
+                                                                value={tenantsPerPage}
+                                                                onChange={(e) => {
+                                                                    setTenantsPerPage(Number(e.target.value));
+                                                                    setTenantsPage(1);
+                                                                }}
+                                                            >
+                                                                <option value={5}>5</option>
+                                                                <option value={8}>8</option>
+                                                                <option value={10}>10</option>
+                                                                <option value={20}>20</option>
+                                                            </select>
+                                                        </div>
+                                                        <div className={styles.paginationControls}>
+                                                            <button
+                                                                type="button"
+                                                                className={styles.pageBtn}
+                                                                disabled={tenantsPage === 1}
+                                                                onClick={() => setTenantsPage(p => Math.max(1, p - 1))}
+                                                                title="Previous Page"
+                                                            >
+                                                                <ChevronLeft size={16} />
+                                                            </button>
+                                                            {Array.from({ length: totalTenantsPages }, (_, i) => i + 1).map(page => (
+                                                                <button
+                                                                    key={page}
+                                                                    type="button"
+                                                                    className={`${styles.pageBtn} ${tenantsPage === page ? styles.activePageBtn : ''}`}
+                                                                    onClick={() => setTenantsPage(page)}
+                                                                >
+                                                                    {page}
+                                                                </button>
+                                                            ))}
+                                                            <button
+                                                                type="button"
+                                                                className={styles.pageBtn}
+                                                                disabled={tenantsPage === totalTenantsPages}
+                                                                onClick={() => setTenantsPage(p => Math.min(totalTenantsPages, p + 1))}
+                                                                title="Next Page"
+                                                            >
+                                                                <ChevronRight size={16} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
+                            </motion.div>
+                        )}
+
+                        {/* SECTION: ONBOARDING & CAFE APPLICATIONS QUEUE */}
+                        {activeTab === 'onboarding' && (
+                            <motion.div
+                                key="onboarding"
+                                initial={{ opacity: 0, y: 14 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -8 }}
+                                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                            >
+                                {(() => {
+                                    const filteredRequests = onboardingRequests.filter(r => {
+                                        if (requestFilter === 'all') return true;
+                                        return r.status === requestFilter;
+                                    });
+                                    const totalReqPages = Math.max(1, Math.ceil(filteredRequests.length / requestsPerPage));
+                                    const paginatedRequests = filteredRequests.slice((requestsPage - 1) * requestsPerPage, requestsPage * requestsPerPage);
+
+                                    const totalInvPages = Math.max(1, Math.ceil(sentInvitations.length / invitesPerPage));
+                                    const paginatedInvites = sentInvitations.slice((invitesPage - 1) * invitesPerPage, invitesPage * invitesPerPage);
+
+                                    const pendingCount = onboardingRequests.filter(r => r.status === 'pending_approval').length;
+
+                                    return (
+                                        <div className={styles.tableSection}>
+                                            {/* SUB-TABS: Submitted Applications vs Sent Invitations */}
+                                            <div className={styles.subTabContainer}>
+                                                <button
+                                                    type="button"
+                                                    className={`${styles.subTabBtn} ${activeAppsSubTab === 'submitted' ? styles.subTabBtnActive : ''}`}
+                                                    onClick={() => setActiveAppsSubTab('submitted')}
+                                                >
+                                                    <UserCheck size={15} />
+                                                    <span>Submitted Applications</span>
+                                                    <span className={`${styles.subTabBadge} ${activeAppsSubTab === 'submitted' ? (pendingCount > 0 ? styles.subTabBadgeAlert : styles.subTabBadgeActive) : ''}`}>
+                                                        {onboardingRequests.length}
+                                                    </span>
+                                                    {pendingCount > 0 && (
+                                                        <span style={{ background: '#059669', color: '#fff', fontSize: '9px', fontWeight: 700, padding: '1px 6px', borderRadius: '100px' }}>
+                                                            {pendingCount} Pending Review
+                                                        </span>
+                                                    )}
+                                                </button>
+
+                                                <button
+                                                    type="button"
+                                                    className={`${styles.subTabBtn} ${activeAppsSubTab === 'invitations' ? styles.subTabBtnActive : ''}`}
+                                                    onClick={() => setActiveAppsSubTab('invitations')}
+                                                >
+                                                    <Send size={14} />
+                                                    <span>Sent Invitations (Awaiting Submission)</span>
+                                                    <span className={`${styles.subTabBadge} ${activeAppsSubTab === 'invitations' ? styles.subTabBadgeActive : ''}`}>
+                                                        {sentInvitations.length}
+                                                    </span>
+                                                </button>
+                                            </div>
+
+                                            {activeAppsSubTab === 'submitted' ? (
+                                                <>
+                                                    {/* TABLE 1: SUBMITTED APPLICATIONS */}
+                                                    <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                        <div>
+                                                            <h2>Submitted Applications ({filteredRequests.length})</h2>
+
+                                                        </div>
+
+                                                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                                                            <div className={styles.timeRangeTabs}>
+                                                                {['all', 'pending_approval', 'approved', 'rejected'].map(st => (
+                                                                    <button
+                                                                        key={st}
+                                                                        type="button"
+                                                                        className={`${styles.timeRangeBtn} ${requestFilter === st ? styles.timeRangeBtnActive : ''}`}
+                                                                        onClick={() => { setRequestFilter(st); setRequestsPage(1); }}
+                                                                    >
+                                                                        {st === 'all' ? 'All' : st === 'pending_approval' ? 'Pending Approval' : st.toUpperCase()}
+                                                                    </button>
+                                                                ))}
+                                                            </div>
+
+                                                            <button
+                                                                type="button"
+                                                                className={styles.inviteTopBtn}
+                                                                onClick={() => {
+                                                                    setGeneratedInviteLink('');
+                                                                    setShowInviteModal(true);
+                                                                }}
+                                                            >
+                                                                <Send size={13} /> New Invite Link
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className={styles.tableWrapper}>
+                                                        <table className={styles.table}>
+                                                            <thead>
+                                                                <tr>
+                                                                    <th>ESTABLISHMENT & OWNER</th>
+                                                                    <th>CONTACT INFO</th>
+                                                                    <th>CITY / LOCATION</th>
+                                                                    <th>SOURCE</th>
+                                                                    <th>STATUS</th>
+                                                                    <th>SUBMITTED</th>
+                                                                    <th>ACTIONS</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {paginatedRequests.length === 0 ? (
+                                                                    <tr>
+                                                                        <td colSpan="7" style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
+                                                                            <UserCheck size={32} style={{ display: 'block', margin: '0 auto 8px', opacity: 0.4 }} />
+                                                                            No submitted applications found matching filter.
+                                                                        </td>
+                                                                    </tr>
+                                                                ) : (
+                                                                    paginatedRequests.map(req => {
+                                                                        const isPending = req.status === 'pending_approval';
+                                                                        const isApproved = req.status === 'approved';
+                                                                        const isRejected = req.status === 'rejected';
+
+                                                                        return (
+                                                                            <tr key={req._id}>
+                                                                                <td>
+                                                                                    <div className={styles.tenantName}>{req.businessName}</div>
+                                                                                    <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                                                                                        {req.ownerName || 'Applicant'}
+                                                                                    </div>
+                                                                                </td>
+                                                                                <td>
+                                                                                    <div style={{ color: '#0f172a', fontWeight: 600, fontSize: '12px', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                                                        {req.email}
+                                                                                        {req.isEmailVerified && (
+                                                                                            <CheckCircle2 size={12} color="#059669" title="Email Verified" />
+                                                                                        )}
+                                                                                    </div>
+                                                                                    <div style={{ color: '#64748b', fontSize: '11px' }}>
+                                                                                        {req.phone ? `+91 ${req.phone}` : '—'}
+                                                                                    </div>
+                                                                                </td>
+                                                                                <td>
+                                                                                    <div style={{ fontSize: '12px', color: '#334155', fontWeight: 500 }}>
+                                                                                        {req.city || req.address || '—'}
+                                                                                    </div>
+                                                                                </td>
+                                                                                <td>
+                                                                                    <span className={styles.badge} style={req.source === 'admin_invite' ? { background: '#eef2ff', color: '#4338ca' } : { background: '#f1f5f9', color: '#475569' }}>
+                                                                                        {req.source === 'admin_invite' ? 'Admin Invite' : 'Public Sign-up'}
+                                                                                    </span>
+                                                                                </td>
+                                                                                <td>
+                                                                                    {isPending ? (
+                                                                                        <span className={styles.badge} style={{ background: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
+                                                                                            Pending Review
+                                                                                        </span>
+                                                                                    ) : isApproved ? (
+                                                                                        <span className={styles.badge} style={{ background: '#dcfce7', color: '#166534' }}>
+                                                                                            Approved & Live
+                                                                                        </span>
+                                                                                    ) : (
+                                                                                        <span className={styles.badge} style={{ background: '#fee2e2', color: '#dc2626' }}>
+                                                                                            Rejected
+                                                                                        </span>
+                                                                                    )}
+                                                                                </td>
+                                                                                <td style={{ fontSize: '11px', color: '#64748b' }}>
+                                                                                    {req.submittedAt ? new Date(req.submittedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : (req.createdAt ? new Date(req.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—')}
+                                                                                </td>
+                                                                                <td>
+                                                                                    <div style={{ display: 'inline-flex', gap: '5px', alignItems: 'center' }}>
+                                                                                        {isPending && (
+                                                                                            <>
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    className={styles.approveActionBtn}
+                                                                                                    onClick={() => {
+                                                                                                        setApprovingRequest(req);
+                                                                                                        setApprovePlan(req.requestedPlan || 'free_trial');
+                                                                                                        setShowApproveModal(true);
+                                                                                                    }}
+                                                                                                    title="Approve & Onboard Cafe"
+                                                                                                >
+                                                                                                    <CheckCircle2 size={13} />
+                                                                                                </button>
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    className={styles.rejectActionBtn}
+                                                                                                    onClick={() => handleRejectRequest(req)}
+                                                                                                    title="Reject Application"
+                                                                                                >
+                                                                                                    <X size={13} />
+                                                                                                </button>
+                                                                                            </>
+                                                                                        )}
+                                                                                        {isApproved && (
+                                                                                            <span style={{ fontSize: '11px', color: '#059669', fontWeight: 600 }}>Active</span>
+                                                                                        )}
+                                                                                        {isRejected && (
+                                                                                            <span style={{ fontSize: '11px', color: '#991b1b', fontWeight: 500 }} title={req.rejectionReason}>Declined</span>
+                                                                                        )}
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            className={styles.deleteBtn}
+                                                                                            onClick={() => handleDeleteApplication(req)}
+                                                                                            title="Delete Application and Associated Records"
+                                                                                        >
+                                                                                            <Trash2 size={13} />
+                                                                                        </button>
+                                                                                    </div>
+                                                                                </td>
+                                                                            </tr>
+                                                                        );
+                                                                    })
+                                                                )}
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+
+                                                    {/* Pagination for Submitted Applications */}
+                                                    {filteredRequests.length > 0 && (
+                                                        <div className={styles.paginationBar}>
+                                                            <div className={styles.paginationInfo}>
+                                                                Showing <strong>{Math.min((requestsPage - 1) * requestsPerPage + 1, filteredRequests.length)}</strong> to <strong>{Math.min(requestsPage * requestsPerPage, filteredRequests.length)}</strong> of <strong>{filteredRequests.length}</strong> applications
+                                                            </div>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: '#64748b' }}>
+                                                                    <span>Per page:</span>
+                                                                    <select
+                                                                        className={styles.pageSizeSelect}
+                                                                        value={requestsPerPage}
+                                                                        onChange={(e) => {
+                                                                            setRequestsPerPage(Number(e.target.value));
+                                                                            setRequestsPage(1);
+                                                                        }}
+                                                                    >
+                                                                        <option value={5}>5</option>
+                                                                        <option value={8}>8</option>
+                                                                        <option value={10}>10</option>
+                                                                        <option value={20}>20</option>
+                                                                    </select>
+                                                                </div>
+                                                                <div className={styles.paginationControls}>
+                                                                    <button
+                                                                        type="button"
+                                                                        className={styles.pageBtn}
+                                                                        disabled={requestsPage === 1}
+                                                                        onClick={() => setRequestsPage(p => Math.max(1, p - 1))}
+                                                                        title="Previous Page"
+                                                                    >
+                                                                        <ChevronLeft size={16} />
+                                                                    </button>
+                                                                    {Array.from({ length: totalReqPages }, (_, i) => i + 1).map(page => (
+                                                                        <button
+                                                                            key={page}
+                                                                            type="button"
+                                                                            className={`${styles.pageBtn} ${requestsPage === page ? styles.activePageBtn : ''}`}
+                                                                            onClick={() => setRequestsPage(page)}
+                                                                        >
+                                                                            {page}
+                                                                        </button>
+                                                                    ))}
+                                                                    <button
+                                                                        type="button"
+                                                                        className={styles.pageBtn}
+                                                                        disabled={requestsPage === totalReqPages}
+                                                                        onClick={() => setRequestsPage(p => Math.min(totalReqPages, p + 1))}
+                                                                        title="Next Page"
+                                                                    >
+                                                                        <ChevronRight size={16} />
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </>
+                                            ) : (
+                                                <>
+                                                    {/* TABLE 2: SENT INVITATIONS (Awaiting Cafe Submission) */}
+                                                    <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                        <div>
+                                                            <h2>Sent Invitations ({sentInvitations.length})</h2>
+
+                                                        </div>
+
+                                                        <button
+                                                            type="button"
+                                                            className={styles.inviteTopBtn}
+                                                            onClick={() => {
+                                                                setGeneratedInviteLink('');
+                                                                setShowInviteModal(true);
+                                                            }}
+                                                        >
+                                                            <Send size={13} /> Dispatch New Invite
+                                                        </button>
+                                                    </div>
+
+                                                    <div className={styles.tableWrapper}>
+                                                        <table className={styles.table}>
+                                                            <thead>
+                                                                <tr>
+                                                                    <th>INVITED RECIPIENT</th>
+                                                                    <th>CAFE / BUSINESS</th>
+                                                                    <th>ASSIGNED PLAN</th>
+                                                                    <th>DATE SENT</th>
+                                                                    <th>INVITATION LINK</th>
+                                                                    <th>STATUS</th>
+                                                                    <th>ACTIONS</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                {paginatedInvites.length === 0 ? (
+                                                                    <tr>
+                                                                        <td colSpan="7" style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
+                                                                            <Send size={32} style={{ display: 'block', margin: '0 auto 8px', opacity: 0.4 }} />
+                                                                            No pending invitations found. Click "+ Dispatch New Invite" to invite a cafe owner.
+                                                                        </td>
+                                                                    </tr>
+                                                                ) : (
+                                                                    paginatedInvites.map(inv => {
+                                                                        const planLabels = {
+                                                                            'free_trial': '14-Day Free Trial',
+                                                                            '1_month': '1 Month Starter',
+                                                                            '6_months': '6 Months Saver',
+                                                                            '1_year': '1 Year Ultimate'
+                                                                        };
+                                                                        const isResending = resendingInviteId === inv._id;
+
+                                                                        return (
+                                                                            <tr key={inv._id}>
+                                                                                <td>
+                                                                                    <div style={{ color: '#0f172a', fontWeight: 600, fontSize: '12px' }}>
+                                                                                        {inv.email}
+                                                                                    </div>
+                                                                                    {inv.ownerName && (
+                                                                                        <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                                                            {inv.ownerName}
+                                                                                        </div>
+                                                                                    )}
+                                                                                </td>
+                                                                                <td>
+                                                                                    <div className={styles.tenantName}>
+                                                                                        {inv.businessName || 'Cafe Partner'}
+                                                                                    </div>
+                                                                                    {inv.phone && inv.phone !== '0000000000' && (
+                                                                                        <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                                                            +91 {inv.phone}
+                                                                                        </div>
+                                                                                    )}
+                                                                                </td>
+                                                                                <td>
+                                                                                    <span className={styles.badge} style={{ background: '#f1f5f9', color: '#334155', fontWeight: 600 }}>
+                                                                                        {planLabels[inv.requestedPlan] || inv.requestedPlan || 'Free Trial'}
+                                                                                    </span>
+                                                                                </td>
+                                                                                <td style={{ fontSize: '11px', color: '#64748b' }}>
+                                                                                    {new Date(inv.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                                                                                </td>
+                                                                                <td>
+                                                                                    {inv.inviteToken ? (
+                                                                                        <div className={styles.inviteUrlBox}>
+                                                                                            <span>...{inv.inviteToken.slice(-10)}</span>
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                className={styles.copyMiniBtn}
+                                                                                                onClick={() => handleCopyInviteLink(inv.inviteToken)}
+                                                                                                title="Copy full invite URL to clipboard"
+                                                                                            >
+                                                                                                <Copy size={11} /> Copy
+                                                                                            </button>
+                                                                                        </div>
+                                                                                    ) : (
+                                                                                        <span style={{ fontSize: '11px', color: '#94a3b8' }}>—</span>
+                                                                                    )}
+                                                                                </td>
+                                                                                <td>
+                                                                                    <span className={styles.badge} style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
+                                                                                        Awaiting Submission
+                                                                                    </span>
+                                                                                </td>
+                                                                                <td>
+                                                                                    <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            className={styles.resendActionBtn}
+                                                                                            onClick={() => handleResendInvite(inv)}
+                                                                                            disabled={isResending}
+                                                                                            title="Resend invitation email to this recipient"
+                                                                                        >
+                                                                                            <RefreshCw size={11} className={isResending ? styles.spin : ''} />
+                                                                                            {isResending ? 'Sending...' : 'Resend'}
+                                                                                        </button>
+                                                                                        <button
+                                                                                            type="button"
+                                                                                            className={styles.revokeActionBtn}
+                                                                                            onClick={() => handleRevokeInvite(inv)}
+                                                                                            title="Revoke / Delete this invite link"
+                                                                                        >
+                                                                                            <Trash2 size={11} />
+                                                                                        </button>
+                                                                                    </div>
+                                                                                </td>
+                                                                            </tr>
+                                                                        );
+                                                                    })
+                                                                )}
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+
+                                                    {/* Pagination for Sent Invitations */}
+                                                    {sentInvitations.length > 0 && (
+                                                        <div className={styles.paginationBar}>
+                                                            <div className={styles.paginationInfo}>
+                                                                Showing <strong>{Math.min((invitesPage - 1) * invitesPerPage + 1, sentInvitations.length)}</strong> to <strong>{Math.min(invitesPage * invitesPerPage, sentInvitations.length)}</strong> of <strong>{sentInvitations.length}</strong> invitations
+                                                            </div>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: '#64748b' }}>
+                                                                    <span>Per page:</span>
+                                                                    <select
+                                                                        className={styles.pageSizeSelect}
+                                                                        value={invitesPerPage}
+                                                                        onChange={(e) => {
+                                                                            setInvitesPerPage(Number(e.target.value));
+                                                                            setInvitesPage(1);
+                                                                        }}
+                                                                    >
+                                                                        <option value={5}>5</option>
+                                                                        <option value={8}>8</option>
+                                                                        <option value={10}>10</option>
+                                                                        <option value={20}>20</option>
+                                                                    </select>
+                                                                </div>
+                                                                <div className={styles.paginationControls}>
+                                                                    <button
+                                                                        type="button"
+                                                                        className={styles.pageBtn}
+                                                                        disabled={invitesPage === 1}
+                                                                        onClick={() => setInvitesPage(p => Math.max(1, p - 1))}
+                                                                        title="Previous Page"
+                                                                    >
+                                                                        <ChevronLeft size={16} />
+                                                                    </button>
+                                                                    {Array.from({ length: totalInvPages }, (_, i) => i + 1).map(page => (
+                                                                        <button
+                                                                            key={page}
+                                                                            type="button"
+                                                                            className={`${styles.pageBtn} ${invitesPage === page ? styles.activePageBtn : ''}`}
+                                                                            onClick={() => setInvitesPage(page)}
+                                                                        >
+                                                                            {page}
+                                                                        </button>
+                                                                    ))}
+                                                                    <button
+                                                                        type="button"
+                                                                        className={styles.pageBtn}
+                                                                        disabled={invitesPage === totalInvPages}
+                                                                        onClick={() => setInvitesPage(p => Math.min(totalInvPages, p + 1))}
+                                                                        title="Next Page"
+                                                                    >
+                                                                        <ChevronRight size={16} />
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
+                            </motion.div>
+                        )}
+
+                        {/* SECTION 2: DEMO INQUIRIES */}
+                        {activeTab === 'inquiries' && (
+                            <motion.div
+                                key="inquiries"
+                                initial={{ opacity: 0, y: 14 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -8 }}
+                                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                            >
+                                {(() => {
+                                    const totalLeadsPages = Math.max(1, Math.ceil(leads.length / leadsPerPage));
+                                    const paginatedLeads = leads.slice((leadsPage - 1) * leadsPerPage, leadsPage * leadsPerPage);
+
+                                    return (
+                                        <div className={styles.tableSection}>
+                                            <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                <div>
+                                                    <h2>Website Demo Inquiries ({leads.length})</h2>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => { setLoading(true); fetchTenantsAndLeads(); }}
+                                                    className={styles.inlineRefreshBtn}
+                                                    title="Refresh demo inquiries"
+                                                >
+                                                    <RefreshCw size={13} className={loading ? styles.spin : ''} />
+                                                </button>
+                                            </div>
+
+                                            <div className={styles.tableWrapper}>
+                                                <table className={styles.table}>
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Contact Name</th>
+                                                            <th>Email</th>
+                                                            <th>Phone Number</th>
+                                                            <th>Date Received</th>
+                                                            <th>Action</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {loading ? (
+                                                            <TableRowSkeleton rows={5} cols={5} />
+                                                        ) : paginatedLeads.length === 0 ? (
+                                                            <tr>
+                                                                <td colSpan={5} style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
+                                                                    No demo inquiries logged yet.
+                                                                </td>
+                                                            </tr>
+                                                        ) : (
+                                                            paginatedLeads.map((lead, idx) => (
+                                                                <motion.tr
+                                                                    key={lead._id}
+                                                                    initial={{ opacity: 0, y: 8 }}
+                                                                    animate={{ opacity: 1, y: 0 }}
+                                                                    transition={{ duration: 0.22, delay: Math.min(idx * 0.03, 0.3) }}
+                                                                >
+                                                                    <td style={{ fontWeight: 500, color: '#0f172a' }}>
+                                                                        {lead.fullName || lead.contactName || 'Lead'}
+                                                                    </td>
+                                                                    <td>{lead.workEmail || lead.email}</td>
+                                                                    <td>
+                                                                        <a href={`tel:${lead.phone}`} style={{ color: '#4f46e5', fontWeight: 550, textDecoration: 'none' }}>
+                                                                            {lead.phone}
+                                                                        </a>
+                                                                    </td>
+                                                                    <td style={{ fontSize: '13px', color: '#64748b' }}>
+                                                                        {lead.createdAt ? new Date(lead.createdAt).toLocaleDateString('en-IN') : 'Recent'}
+                                                                    </td>
+                                                                    <td>
+                                                                        <button
+                                                                            type="button"
+                                                                            className={styles.deleteBtn}
+                                                                            onClick={() => handleDeleteLead(lead._id)}
+                                                                            title="Delete Lead"
+                                                                        >
+                                                                            <Trash2 size={13} />
+                                                                        </button>
+                                                                    </td>
+                                                                </motion.tr>
+                                                            ))
+                                                        )}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+
+                                            {/* PAGINATION CONTROLS FOR INQUIRIES */}
+                                            {leads.length > 0 && (
+                                                <div className={styles.paginationBar}>
+                                                    <div className={styles.paginationInfo}>
+                                                        Showing <strong>{Math.min((leadsPage - 1) * leadsPerPage + 1, leads.length)}</strong> to <strong>{Math.min(leadsPage * leadsPerPage, leads.length)}</strong> of <strong>{leads.length}</strong> leads
+                                                    </div>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                                        <div className={styles.paginationControls}>
+                                                            <button
+                                                                type="button"
+                                                                className={styles.pageBtn}
+                                                                disabled={leadsPage === 1}
+                                                                onClick={() => setLeadsPage(p => Math.max(1, p - 1))}
+                                                                title="Previous Page"
+                                                            >
+                                                                <ChevronLeft size={16} />
+                                                            </button>
+                                                            {Array.from({ length: totalLeadsPages }, (_, i) => i + 1).map(page => (
+                                                                <button
+                                                                    key={page}
+                                                                    type="button"
+                                                                    className={`${styles.pageBtn} ${leadsPage === page ? styles.activePageBtn : ''}`}
+                                                                    onClick={() => setLeadsPage(page)}
+                                                                >
+                                                                    {page}
+                                                                </button>
+                                                            ))}
+                                                            <button
+                                                                type="button"
+                                                                className={styles.pageBtn}
+                                                                disabled={leadsPage === totalLeadsPages}
+                                                                onClick={() => setLeadsPage(p => Math.min(totalLeadsPages, p + 1))}
+                                                                title="Next Page"
+                                                            >
+                                                                <ChevronRight size={16} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
+                            </motion.div>
+                        )}
+
+                        {/* SECTION 3: SUPPORT & AI ISSUE TICKETS */}
+                        {activeTab === 'tickets' && (
+                            <motion.div
+                                key="tickets"
+                                initial={{ opacity: 0, y: 14 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -8 }}
+                                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                            >
+                                {(() => {
+                                    const filteredTickets = tickets.filter(t => {
+                                        if (ticketFilter === 'all') return true;
+                                        return t.status === ticketFilter;
+                                    });
+                                    const totalTicketsPages = Math.max(1, Math.ceil(filteredTickets.length / ticketsPerPage));
+                                    const paginatedTickets = filteredTickets.slice((ticketsPage - 1) * ticketsPerPage, ticketsPage * ticketsPerPage);
+
+                                    return (
+                                        <div className={styles.tableSection}>
+                                            <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                                                <div>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                                        <h2>Support & Issue Tickets ({tickets.length})</h2>
+                                                        {stats.openTicketsCount > 0 && (
+                                                            <span style={{ background: '#fee2e2', color: '#dc2626', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '100px', border: '1px solid #fecaca' }}>
+                                                                {stats.openTicketsCount} Active
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                </div>
+
+                                                {/* Filter Pills */}
+                                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                                    {[
+                                                        { id: 'all', label: 'All' },
+                                                        { id: 'open', label: 'Open' },
+                                                        { id: 'in_progress', label: 'In Progress' },
+                                                        { id: 'resolved', label: 'Resolved' },
+                                                        { id: 'closed', label: 'Closed' }
+                                                    ].map(f => (
+                                                        <button
+                                                            key={f.id}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setTicketFilter(f.id);
+                                                                setTicketsPage(1);
+                                                            }}
+                                                            style={{
+                                                                padding: '6px 12px',
+                                                                borderRadius: '8px',
+                                                                border: ticketFilter === f.id ? '1.5px solid #4f46e5' : '1px solid #cbd5e1',
+                                                                background: ticketFilter === f.id ? '#eef2ff' : '#ffffff',
+                                                                color: ticketFilter === f.id ? '#4338ca' : '#475569',
+                                                                fontSize: '12px',
+                                                                fontWeight: 500,
+                                                                cursor: 'pointer'
+                                                            }}
+                                                        >
+                                                            {f.label}
+                                                        </button>
+                                                    ))}
+
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => { setLoading(true); fetchTenantsAndLeads(); }}
+                                                        className={styles.inlineRefreshBtn}
+                                                        title="Refresh issue tickets"
+                                                    >
+                                                        <RefreshCw size={13} className={loading ? styles.spin : ''} />
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            <div className={styles.tableWrapper}>
+                                                <table className={styles.table}>
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Ticket #</th>
+                                                            <th>Cafe Outlet</th>
+                                                            <th>Category</th>
+                                                            <th>Subject & Details</th>
+                                                            <th>Priority</th>
+                                                            <th>Status</th>
+                                                            <th>Submitted</th>
+                                                            <th>Action</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        {loading ? (
+                                                            <TableRowSkeleton rows={5} cols={8} />
+                                                        ) : paginatedTickets.length === 0 ? (
+                                                            <tr>
+                                                                <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                                                                    <CheckCircle2 size={32} color="#86efac" style={{ margin: '0 auto 8px auto', display: 'block' }} />
+                                                                    No tickets match the selected filter.
+                                                                </td>
+                                                            </tr>
+                                                        ) : (
+                                                            paginatedTickets.map((ticket, idx) => (
+                                                                <motion.tr
+                                                                    key={ticket._id}
+                                                                    initial={{ opacity: 0, y: 8 }}
+                                                                    animate={{ opacity: 1, y: 0 }}
+                                                                    transition={{ duration: 0.22, delay: Math.min(idx * 0.03, 0.3) }}
+                                                                >
+                                                                    <td style={{ fontWeight: 550, color: '#4f46e5' }}>
+                                                                        #{ticket.ticketNumber}
+                                                                    </td>
+                                                                    <td>
+                                                                        <div style={{ fontWeight: 550, color: '#0f172a' }}>{ticket.tenantName || 'Cafe Outlet'}</div>
+                                                                        {ticket.contactPhone && (
+                                                                            <div style={{ fontSize: '11px', color: '#64748b' }}>{ticket.contactPhone}</div>
                                                                         )}
                                                                     </td>
                                                                     <td>
-                                                                        <span className={styles.badge} style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
-                                                                            Awaiting Submission
+                                                                        <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569', background: '#f1f5f9', padding: '2px 8px', borderRadius: '6px' }}>
+                                                                            {ticket.category}
+                                                                        </span>
+                                                                    </td>
+                                                                    <td style={{ maxWidth: 260 }}>
+                                                                        <div style={{ fontWeight: 500, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                                            {ticket.subject}
+                                                                        </div>
+                                                                        <div style={{ fontSize: '11px', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                                            {ticket.description}
+                                                                        </div>
+                                                                    </td>
+                                                                    <td>
+                                                                        <span style={{
+                                                                            fontSize: '11px',
+                                                                            fontWeight: 550,
+                                                                            padding: '2px 8px',
+                                                                            borderRadius: '100px',
+                                                                            background: ticket.priority === 'urgent' ? '#fee2e2' : ticket.priority === 'high' ? '#fef3c7' : '#f0fdf4',
+                                                                            color: ticket.priority === 'urgent' ? '#dc2626' : ticket.priority === 'high' ? '#d97706' : '#16a34a'
+                                                                        }}>
+                                                                            {ticket.priority.toUpperCase()}
                                                                         </span>
                                                                     </td>
                                                                     <td>
-                                                                        <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
-                                                                            <button
-                                                                                type="button"
-                                                                                className={styles.resendActionBtn}
-                                                                                onClick={() => handleResendInvite(inv)}
-                                                                                disabled={isResending}
-                                                                                title="Resend invitation email to this recipient"
-                                                                            >
-                                                                                <RefreshCw size={11} className={isResending ? styles.spin : ''} />
-                                                                                {isResending ? 'Sending...' : 'Resend'}
-                                                                            </button>
-                                                                            <button
-                                                                                type="button"
-                                                                                className={styles.revokeActionBtn}
-                                                                                onClick={() => handleRevokeInvite(inv)}
-                                                                                title="Revoke / Delete this invite link"
-                                                                            >
-                                                                                <Trash2 size={11} />
-                                                                            </button>
-                                                                        </div>
+                                                                        <span className={styles.badge} style={{
+                                                                            background: ticket.status === 'open' ? '#fee2e2' : ticket.status === 'in_progress' ? '#fef3c7' : ticket.status === 'resolved' ? '#dcfce7' : '#f1f5f9',
+                                                                            color: ticket.status === 'open' ? '#dc2626' : ticket.status === 'in_progress' ? '#d97706' : ticket.status === 'resolved' ? '#16a34a' : '#64748b'
+                                                                        }}>
+                                                                            {(ticket.status || 'open').replace('_', ' ').toUpperCase()}
+                                                                        </span>
                                                                     </td>
-                                                                </tr>
-                                                            );
-                                                        })
-                                                    )}
-                                                </tbody>
-                                            </table>
-                                        </div>
-
-                                        {/* Pagination for Sent Invitations */}
-                                        {sentInvitations.length > 0 && (
-                                            <div className={styles.paginationBar}>
-                                                <div className={styles.paginationInfo}>
-                                                    Showing <strong>{Math.min((invitesPage - 1) * invitesPerPage + 1, sentInvitations.length)}</strong> to <strong>{Math.min(invitesPage * invitesPerPage, sentInvitations.length)}</strong> of <strong>{sentInvitations.length}</strong> invitations
-                                                </div>
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', color: '#64748b' }}>
-                                                        <span>Per page:</span>
-                                                        <select
-                                                            className={styles.pageSizeSelect}
-                                                            value={invitesPerPage}
-                                                            onChange={(e) => {
-                                                                setInvitesPerPage(Number(e.target.value));
-                                                                setInvitesPage(1);
-                                                            }}
-                                                        >
-                                                            <option value={5}>5</option>
-                                                            <option value={8}>8</option>
-                                                            <option value={10}>10</option>
-                                                            <option value={20}>20</option>
-                                                        </select>
-                                                    </div>
-                                                    <div className={styles.paginationControls}>
-                                                        <button
-                                                            type="button"
-                                                            className={styles.pageBtn}
-                                                            disabled={invitesPage === 1}
-                                                            onClick={() => setInvitesPage(p => Math.max(1, p - 1))}
-                                                            title="Previous Page"
-                                                        >
-                                                            <ChevronLeft size={16} />
-                                                        </button>
-                                                        {Array.from({ length: totalInvPages }, (_, i) => i + 1).map(page => (
-                                                            <button
-                                                                key={page}
-                                                                type="button"
-                                                                className={`${styles.pageBtn} ${invitesPage === page ? styles.activePageBtn : ''}`}
-                                                                onClick={() => setInvitesPage(page)}
-                                                            >
-                                                                {page}
-                                                            </button>
-                                                        ))}
-                                                        <button
-                                                            type="button"
-                                                            className={styles.pageBtn}
-                                                            disabled={invitesPage === totalInvPages}
-                                                            onClick={() => setInvitesPage(p => Math.min(totalInvPages, p + 1))}
-                                                            title="Next Page"
-                                                        >
-                                                            <ChevronRight size={16} />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
-                                    </>
-                                )}
-                            </div>
-                        );
-                    })()}
-                    </motion.div>
-                    )}
-
-                    {/* SECTION 2: DEMO INQUIRIES */}
-                    {activeTab === 'inquiries' && (
-                        <motion.div
-                            key="inquiries"
-                            initial={{ opacity: 0, y: 14 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -8 }}
-                            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                        >
-                        {(() => {
-                        const totalLeadsPages = Math.max(1, Math.ceil(leads.length / leadsPerPage));
-                        const paginatedLeads = leads.slice((leadsPage - 1) * leadsPerPage, leadsPage * leadsPerPage);
-
-                        return (
-                            <div className={styles.tableSection}>
-                                <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <div>
-                                        <h2>Website Demo Inquiries ({leads.length})</h2>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => { setLoading(true); fetchTenantsAndLeads(); }}
-                                        className={styles.inlineRefreshBtn}
-                                        title="Refresh demo inquiries"
-                                    >
-                                        <RefreshCw size={13} className={loading ? styles.spin : ''} />
-                                    </button>
-                                </div>
-
-                                <div className={styles.tableWrapper}>
-                                    <table className={styles.table}>
-                                        <thead>
-                                            <tr>
-                                                <th>Contact Name</th>
-                                                <th>Email</th>
-                                                <th>Phone Number</th>
-                                                <th>Date Received</th>
-                                                <th>Action</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {loading ? (
-                                                <TableRowSkeleton rows={5} cols={5} />
-                                            ) : paginatedLeads.length === 0 ? (
-                                                <tr>
-                                                    <td colSpan={5} style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>
-                                                        No demo inquiries logged yet.
-                                                    </td>
-                                                </tr>
-                                            ) : (
-                                                paginatedLeads.map((lead, idx) => (
-                                                    <motion.tr
-                                                        key={lead._id}
-                                                        initial={{ opacity: 0, y: 8 }}
-                                                        animate={{ opacity: 1, y: 0 }}
-                                                        transition={{ duration: 0.22, delay: Math.min(idx * 0.03, 0.3) }}
-                                                    >
-                                                        <td style={{ fontWeight: 500, color: '#0f172a' }}>
-                                                            {lead.fullName || lead.contactName || 'Lead'}
-                                                        </td>
-                                                        <td>{lead.workEmail || lead.email}</td>
-                                                        <td>
-                                                            <a href={`tel:${lead.phone}`} style={{ color: '#4f46e5', fontWeight: 550, textDecoration: 'none' }}>
-                                                                {lead.phone}
-                                                            </a>
-                                                        </td>
-                                                        <td style={{ fontSize: '13px', color: '#64748b' }}>
-                                                            {lead.createdAt ? new Date(lead.createdAt).toLocaleDateString('en-IN') : 'Recent'}
-                                                        </td>
-                                                        <td>
-                                                            <button
-                                                                type="button"
-                                                                className={styles.deleteBtn}
-                                                                onClick={() => handleDeleteLead(lead._id)}
-                                                                title="Delete Lead"
-                                                            >
-                                                                <Trash2 size={13} />
-                                                            </button>
-                                                        </td>
-                                                    </motion.tr>
-                                                ))
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                {/* PAGINATION CONTROLS FOR INQUIRIES */}
-                                {leads.length > 0 && (
-                                    <div className={styles.paginationBar}>
-                                        <div className={styles.paginationInfo}>
-                                            Showing <strong>{Math.min((leadsPage - 1) * leadsPerPage + 1, leads.length)}</strong> to <strong>{Math.min(leadsPage * leadsPerPage, leads.length)}</strong> of <strong>{leads.length}</strong> leads
-                                        </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                            <div className={styles.paginationControls}>
-                                                <button
-                                                    type="button"
-                                                    className={styles.pageBtn}
-                                                    disabled={leadsPage === 1}
-                                                    onClick={() => setLeadsPage(p => Math.max(1, p - 1))}
-                                                    title="Previous Page"
-                                                >
-                                                    <ChevronLeft size={16} />
-                                                </button>
-                                                {Array.from({ length: totalLeadsPages }, (_, i) => i + 1).map(page => (
-                                                    <button
-                                                        key={page}
-                                                        type="button"
-                                                        className={`${styles.pageBtn} ${leadsPage === page ? styles.activePageBtn : ''}`}
-                                                        onClick={() => setLeadsPage(page)}
-                                                    >
-                                                        {page}
-                                                    </button>
-                                                ))}
-                                                <button
-                                                    type="button"
-                                                    className={styles.pageBtn}
-                                                    disabled={leadsPage === totalLeadsPages}
-                                                    onClick={() => setLeadsPage(p => Math.min(totalLeadsPages, p + 1))}
-                                                    title="Next Page"
-                                                >
-                                                    <ChevronRight size={16} />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })()}
-                    </motion.div>
-                    )}
-
-                    {/* SECTION 3: SUPPORT & AI ISSUE TICKETS */}
-                    {activeTab === 'tickets' && (
-                        <motion.div
-                            key="tickets"
-                            initial={{ opacity: 0, y: 14 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -8 }}
-                            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                        >
-                        {(() => {
-                        const filteredTickets = tickets.filter(t => {
-                            if (ticketFilter === 'all') return true;
-                            return t.status === ticketFilter;
-                        });
-                        const totalTicketsPages = Math.max(1, Math.ceil(filteredTickets.length / ticketsPerPage));
-                        const paginatedTickets = filteredTickets.slice((ticketsPage - 1) * ticketsPerPage, ticketsPage * ticketsPerPage);
-
-                        return (
-                            <div className={styles.tableSection}>
-                                <div className={styles.tableHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                                    <div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                            <h2>Support & Issue Tickets ({tickets.length})</h2>
-                                            {stats.openTicketsCount > 0 && (
-                                                <span style={{ background: '#fee2e2', color: '#dc2626', fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '100px', border: '1px solid #fecaca' }}>
-                                                    {stats.openTicketsCount} Active
-                                                </span>
-                                            )}
-                                        </div>
-
-                                    </div>
-
-                                    {/* Filter Pills */}
-                                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                                        {[
-                                            { id: 'all', label: 'All' },
-                                            { id: 'open', label: 'Open' },
-                                            { id: 'in_progress', label: 'In Progress' },
-                                            { id: 'resolved', label: 'Resolved' },
-                                            { id: 'closed', label: 'Closed' }
-                                        ].map(f => (
-                                            <button
-                                                key={f.id}
-                                                type="button"
-                                                onClick={() => {
-                                                    setTicketFilter(f.id);
-                                                    setTicketsPage(1);
-                                                }}
-                                                style={{
-                                                    padding: '6px 12px',
-                                                    borderRadius: '8px',
-                                                    border: ticketFilter === f.id ? '1.5px solid #4f46e5' : '1px solid #cbd5e1',
-                                                    background: ticketFilter === f.id ? '#eef2ff' : '#ffffff',
-                                                    color: ticketFilter === f.id ? '#4338ca' : '#475569',
-                                                    fontSize: '12px',
-                                                    fontWeight: 500,
-                                                    cursor: 'pointer'
-                                                }}
-                                            >
-                                                {f.label}
-                                            </button>
-                                        ))}
-
-                                        <button
-                                            type="button"
-                                            onClick={() => { setLoading(true); fetchTenantsAndLeads(); }}
-                                            className={styles.inlineRefreshBtn}
-                                            title="Refresh issue tickets"
-                                        >
-                                            <RefreshCw size={13} className={loading ? styles.spin : ''} />
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div className={styles.tableWrapper}>
-                                    <table className={styles.table}>
-                                        <thead>
-                                            <tr>
-                                                <th>Ticket #</th>
-                                                <th>Cafe Outlet</th>
-                                                <th>Category</th>
-                                                <th>Subject & Details</th>
-                                                <th>Priority</th>
-                                                <th>Status</th>
-                                                <th>Submitted</th>
-                                                <th>Action</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {loading ? (
-                                                <TableRowSkeleton rows={5} cols={8} />
-                                            ) : paginatedTickets.length === 0 ? (
-                                                <tr>
-                                                    <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
-                                                        <CheckCircle2 size={32} color="#86efac" style={{ margin: '0 auto 8px auto', display: 'block' }} />
-                                                        No tickets match the selected filter.
-                                                    </td>
-                                                </tr>
-                                            ) : (
-                                                paginatedTickets.map((ticket, idx) => (
-                                                    <motion.tr
-                                                        key={ticket._id}
-                                                        initial={{ opacity: 0, y: 8 }}
-                                                        animate={{ opacity: 1, y: 0 }}
-                                                        transition={{ duration: 0.22, delay: Math.min(idx * 0.03, 0.3) }}
-                                                    >
-                                                        <td style={{ fontWeight: 550, color: '#4f46e5' }}>
-                                                            #{ticket.ticketNumber}
-                                                        </td>
-                                                        <td>
-                                                            <div style={{ fontWeight: 550, color: '#0f172a' }}>{ticket.tenantName || 'Cafe Outlet'}</div>
-                                                            {ticket.contactPhone && (
-                                                                <div style={{ fontSize: '11px', color: '#64748b' }}>{ticket.contactPhone}</div>
-                                                            )}
-                                                        </td>
-                                                        <td>
-                                                            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569', background: '#f1f5f9', padding: '2px 8px', borderRadius: '6px' }}>
-                                                                {ticket.category}
-                                                            </span>
-                                                        </td>
-                                                        <td style={{ maxWidth: 260 }}>
-                                                            <div style={{ fontWeight: 500, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                                {ticket.subject}
-                                                            </div>
-                                                            <div style={{ fontSize: '11px', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                                                {ticket.description}
-                                                            </div>
-                                                        </td>
-                                                        <td>
-                                                            <span style={{
-                                                                fontSize: '11px',
-                                                                fontWeight: 550,
-                                                                padding: '2px 8px',
-                                                                borderRadius: '100px',
-                                                                background: ticket.priority === 'urgent' ? '#fee2e2' : ticket.priority === 'high' ? '#fef3c7' : '#f0fdf4',
-                                                                color: ticket.priority === 'urgent' ? '#dc2626' : ticket.priority === 'high' ? '#d97706' : '#16a34a'
-                                                            }}>
-                                                                {ticket.priority.toUpperCase()}
-                                                            </span>
-                                                        </td>
-                                                        <td>
-                                                            <span className={styles.badge} style={{
-                                                                background: ticket.status === 'open' ? '#fee2e2' : ticket.status === 'in_progress' ? '#fef3c7' : ticket.status === 'resolved' ? '#dcfce7' : '#f1f5f9',
-                                                                color: ticket.status === 'open' ? '#dc2626' : ticket.status === 'in_progress' ? '#d97706' : ticket.status === 'resolved' ? '#16a34a' : '#64748b'
-                                                            }}>
-                                                                {(ticket.status || 'open').replace('_', ' ').toUpperCase()}
-                                                            </span>
-                                                        </td>
-                                                        <td style={{ fontSize: '12px', color: '#64748b' }}>
-                                                            {ticket.createdAt ? new Date(ticket.createdAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Recent'}
-                                                        </td>
-                                                        <td>
-                                                            <button
-                                                                type="button"
-                                                                className={styles.reviewBtn}
-                                                                onClick={() => {
-                                                                    setSelectedTicket(ticket);
-                                                                    setTicketAdminNotes(ticket.adminNotes || '');
-                                                                }}
-                                                                title="Review & Resolve Ticket"
-                                                            >
-                                                                <Eye size={13} />
-                                                            </button>
-                                                        </td>
-                                                    </motion.tr>
-                                                ))
-                                            )}
-                                        </tbody>
-                                    </table>
-                                </div>
-
-                                {/* PAGINATION CONTROLS FOR TICKETS */}
-                                {filteredTickets.length > 0 && (
-                                    <div className={styles.paginationBar}>
-                                        <div className={styles.paginationInfo}>
-                                            Showing <strong>{Math.min((ticketsPage - 1) * ticketsPerPage + 1, filteredTickets.length)}</strong> to <strong>{Math.min(ticketsPage * ticketsPerPage, filteredTickets.length)}</strong> of <strong>{filteredTickets.length}</strong> tickets
-                                        </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                            <div className={styles.paginationControls}>
-                                                <button
-                                                    type="button"
-                                                    className={styles.pageBtn}
-                                                    disabled={ticketsPage === 1}
-                                                    onClick={() => setTicketsPage(p => Math.max(1, p - 1))}
-                                                    title="Previous Page"
-                                                >
-                                                    <ChevronLeft size={16} />
-                                                </button>
-                                                {Array.from({ length: totalTicketsPages }, (_, i) => i + 1).map(page => (
-                                                    <button
-                                                        key={page}
-                                                        type="button"
-                                                        className={`${styles.pageBtn} ${ticketsPage === page ? styles.activePageBtn : ''}`}
-                                                        onClick={() => setTicketsPage(page)}
-                                                    >
-                                                        {page}
-                                                    </button>
-                                                ))}
-                                                <button
-                                                    type="button"
-                                                    className={styles.pageBtn}
-                                                    disabled={ticketsPage === totalTicketsPages}
-                                                    onClick={() => setTicketsPage(p => Math.min(totalTicketsPages, p + 1))}
-                                                    title="Next Page"
-                                                >
-                                                    <ChevronRight size={16} />
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    })()}
-                    </motion.div>
-                    )}
-
-                    {/* SECTION 4: TRAFFIC & USER ACTIVITIES INTELLIGENCE HUB */}
-                    {activeTab === 'analytics' && (
-                        <motion.div
-                            key="analytics"
-                            initial={{ opacity: 0, y: 14 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: -8 }}
-                            transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                        >
-                        {(() => {
-                        const summary = analyticsStats?.summary || {
-                            todayViews: 0,
-                            yesterdayViews: 0,
-                            todayUnique: 0,
-                            todayGrowth: 0,
-                            totalLogs: 0,
-                            todayLeads: 0,
-                            todayOrders: 0
-                        };
-
-                        const dailyStats = analyticsStats?.dailyStats || [];
-                        const maxDailyView = Math.max(1, ...dailyStats.map(d => Math.max(d.pageviews || 0, d.uniqueVisitors || 0)));
-                        const topPages = analyticsStats?.topPages || [];
-                        const devices = analyticsStats?.devices || { Mobile: 0, Desktop: 0, Tablet: 0 };
-                        const totalDevices = Math.max(1, (devices.Mobile || 0) + (devices.Desktop || 0) + (devices.Tablet || 0));
-                        const cities = analyticsStats?.cities || [];
-
-                        return (
-                            <div>
-                                {/* ANALYTICS HEADER */}
-                                <div className={styles.analyticsHeader}>
-                                    <div className={styles.analyticsHeaderTitle}>
-                                        <h2>
-                                            <Activity size={18} color="#4f46e5" />
-                                            Website Traffic & User Activity Intelligence
-                                        </h2>
-                                    </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                        <div className={styles.liveBadge}>
-                                            <span className={styles.pulseDot}></span>
-                                            Live Telemetry
-                                        </div>
-                                        <button
-                                            type="button"
-                                            className={styles.refreshBtn}
-                                            onClick={() => {
-                                                fetchAnalyticsStats();
-                                                fetchActivities(activitiesPage, activityCategory, activitySearch);
-                                            }}
-                                            title="Refresh Analytics & Activity Feed"
-                                        >
-                                            <RefreshCw size={13} className={loadingAnalytics ? styles.spin : ''} />
-                                            <span>Refresh Data</span>
-                                        </button>
-                                    </div>
-                                </div>
-
-                                {/* 4 KPI METRIC CARDS */}
-                                <div className={styles.analyticsKpiGrid}>
-                                    <div className={styles.kpiCard}>
-                                        <div className={styles.kpiHeader}>
-                                            <h3>Today's Unique Visitors</h3>
-                                            <div className={styles.kpiIconBox} style={{ background: '#eef2ff', color: '#4f46e5' }}>
-                                                <Users size={16} />
-                                            </div>
-                                        </div>
-                                        <p className={styles.kpiValue}>{summary.todayUnique.toLocaleString('en-IN')}</p>
-                                        <p className={styles.kpiSubtext}>
-                                            <span className={`${styles.kpiTrendBadge} ${summary.todayGrowth >= 0 ? styles.trendUp : styles.trendDown}`}>
-                                                {summary.todayGrowth >= 0 ? '↑' : '↓'} {Math.abs(summary.todayGrowth)}%
-                                            </span>
-                                            vs yesterday ({summary.yesterdayViews || 0} hits)
-                                        </p>
-                                    </div>
-
-                                    <div className={styles.kpiCard}>
-                                        <div className={styles.kpiHeader}>
-                                            <h3>Today's Pageviews</h3>
-                                            <div className={styles.kpiIconBox} style={{ background: '#e0f2fe', color: '#0284c7' }}>
-                                                <Eye size={16} />
-                                            </div>
-                                        </div>
-                                        <p className={styles.kpiValue}>{summary.todayViews.toLocaleString('en-IN')}</p>
-                                        <p className={styles.kpiSubtext}>
-                                            Total across homepage, demo & menus
-                                        </p>
-                                    </div>
-
-                                    <div className={styles.kpiCard}>
-                                        <div className={styles.kpiHeader}>
-                                            <h3>Platform Actions Logged</h3>
-                                            <div className={styles.kpiIconBox} style={{ background: '#ecfdf5', color: '#059669' }}>
-                                                <Activity size={16} />
-                                            </div>
-                                        </div>
-                                        <p className={styles.kpiValue}>{summary.totalLogs.toLocaleString('en-IN')}</p>
-                                        <p className={styles.kpiSubtext}>
-                                            Real-time user actions, clicks & orders
-                                        </p>
-                                    </div>
-
-                                    <div className={styles.kpiCard}>
-                                        <div className={styles.kpiHeader}>
-                                            <h3>Conversions Today</h3>
-                                            <div className={styles.kpiIconBox} style={{ background: '#f5f3ff', color: '#7c3aed' }}>
-                                                <TrendingUp size={16} />
-                                            </div>
-                                        </div>
-                                        <p className={styles.kpiValue}>{(summary.todayLeads + summary.todayOrders).toLocaleString('en-IN')}</p>
-                                        <p className={styles.kpiSubtext}>
-                                            <strong>{summary.todayLeads}</strong> Demo Leads · <strong>{summary.todayOrders}</strong> Orders
-                                        </p>
-                                    </div>
-                                </div>
-
-                                {/* DAILY TRAFFIC TREND CHART */}
-                                <div className={styles.analyticsCard}>
-                                    <div className={styles.analyticsCardHeader}>
-                                        <div className={styles.analyticsCardHeaderTitle}>
-                                            <h3>
-                                                <BarChart3 size={15} color="#4f46e5" />
-                                                Daily Website Traffic & Visitor Volume (Last 7 Days)
-                                            </h3>
-                                        </div>
-                                        <div className={styles.chartLegend}>
-                                            <div className={styles.legendPill}>
-                                                <span className={styles.legendDotViews}></span>
-                                                <span>Pageviews</span>
-                                            </div>
-                                            <div className={styles.legendPill}>
-                                                <span className={styles.legendDotVisitors}></span>
-                                                <span>Unique Visitors</span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <div className={styles.chartCanvasWrapper}>
-                                        <div className={styles.barChartRow}>
-                                            {dailyStats.map((day, idx) => {
-                                                const viewsPct = Math.min(100, Math.max(10, Math.round((day.pageviews / maxDailyView) * 100)));
-                                                const visitorsPct = Math.min(100, Math.max(8, Math.round((day.uniqueVisitors / maxDailyView) * 100)));
-                                                const isHovered = hoveredBarIndex === idx;
-
-                                                return (
-                                                    <div
-                                                        key={idx}
-                                                        className={styles.dayColumn}
-                                                        onMouseEnter={() => setHoveredBarIndex(idx)}
-                                                        onMouseLeave={() => setHoveredBarIndex(null)}
-                                                    >
-                                                        {isHovered && (
-                                                            <div className={styles.chartTooltip}>
-                                                                <span style={{ color: '#a5b4fc', fontSize: '11px' }}>{day.date}</span>
-                                                                <span>👁️ Pageviews: {day.pageviews}</span>
-                                                                <span>👤 Unique Visitors: {day.uniqueVisitors}</span>
-                                                            </div>
+                                                                    <td style={{ fontSize: '12px', color: '#64748b' }}>
+                                                                        {ticket.createdAt ? new Date(ticket.createdAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Recent'}
+                                                                    </td>
+                                                                    <td>
+                                                                        <button
+                                                                            type="button"
+                                                                            className={styles.reviewBtn}
+                                                                            onClick={() => {
+                                                                                setSelectedTicket(ticket);
+                                                                                setTicketAdminNotes(ticket.adminNotes || '');
+                                                                            }}
+                                                                            title="Review & Resolve Ticket"
+                                                                        >
+                                                                            <Eye size={13} />
+                                                                        </button>
+                                                                    </td>
+                                                                </motion.tr>
+                                                            ))
                                                         )}
-                                                        <div className={styles.barsGroup}>
-                                                            <div
-                                                                className={`${styles.barFill} ${styles.barViews}`}
-                                                                style={{ height: `${viewsPct}%` }}
-                                                                title={`Pageviews: ${day.pageviews}`}
-                                                            />
-                                                            <div
-                                                                className={`${styles.barFill} ${styles.barVisitors}`}
-                                                                style={{ height: `${visitorsPct}%` }}
-                                                                title={`Unique Visitors: ${day.uniqueVisitors}`}
-                                                            />
-                                                        </div>
-                                                        <div className={styles.columnDateLabel}>{day.date.split(',')[0]}</div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* TWO COLUMN GRID: TOP PAGES & DEVICES / GEO */}
-                                <div className={styles.twoColGrid}>
-                                    {/* TOP PAGES */}
-                                    <div className={styles.analyticsCard} style={{ margin: 0 }}>
-                                        <div className={styles.analyticsCardHeader}>
-                                            <div className={styles.analyticsCardHeaderTitle}>
-                                                <h3>
-                                                    <Globe size={18} color="#4f46e5" />
-                                                    Top Visited Pages & Content Funnel
-                                                </h3>
-                                                <p>Most popular URLs and conversion checkpoints</p>
+                                                    </tbody>
+                                                </table>
                                             </div>
+
+                                            {/* PAGINATION CONTROLS FOR TICKETS */}
+                                            {filteredTickets.length > 0 && (
+                                                <div className={styles.paginationBar}>
+                                                    <div className={styles.paginationInfo}>
+                                                        Showing <strong>{Math.min((ticketsPage - 1) * ticketsPerPage + 1, filteredTickets.length)}</strong> to <strong>{Math.min(ticketsPage * ticketsPerPage, filteredTickets.length)}</strong> of <strong>{filteredTickets.length}</strong> tickets
+                                                    </div>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                                        <div className={styles.paginationControls}>
+                                                            <button
+                                                                type="button"
+                                                                className={styles.pageBtn}
+                                                                disabled={ticketsPage === 1}
+                                                                onClick={() => setTicketsPage(p => Math.max(1, p - 1))}
+                                                                title="Previous Page"
+                                                            >
+                                                                <ChevronLeft size={16} />
+                                                            </button>
+                                                            {Array.from({ length: totalTicketsPages }, (_, i) => i + 1).map(page => (
+                                                                <button
+                                                                    key={page}
+                                                                    type="button"
+                                                                    className={`${styles.pageBtn} ${ticketsPage === page ? styles.activePageBtn : ''}`}
+                                                                    onClick={() => setTicketsPage(page)}
+                                                                >
+                                                                    {page}
+                                                                </button>
+                                                            ))}
+                                                            <button
+                                                                type="button"
+                                                                className={styles.pageBtn}
+                                                                disabled={ticketsPage === totalTicketsPages}
+                                                                onClick={() => setTicketsPage(p => Math.min(totalTicketsPages, p + 1))}
+                                                                title="Next Page"
+                                                            >
+                                                                <ChevronRight size={16} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
+                                    );
+                                })()}
+                            </motion.div>
+                        )}
+
+                        {/* SECTION 4: TRAFFIC & USER ACTIVITIES INTELLIGENCE HUB */}
+                        {activeTab === 'analytics' && (
+                            <motion.div
+                                key="analytics"
+                                initial={{ opacity: 0, y: 14 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, y: -8 }}
+                                transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                            >
+                                {(() => {
+                                    const summary = analyticsStats?.summary || {
+                                        todayViews: 0,
+                                        yesterdayViews: 0,
+                                        todayUnique: 0,
+                                        todayGrowth: 0,
+                                        totalLogs: 0,
+                                        todayLeads: 0,
+                                        todayOrders: 0
+                                    };
+
+                                    const dailyStats = analyticsStats?.dailyStats || [];
+                                    const maxDailyView = Math.max(1, ...dailyStats.map(d => Math.max(d.pageviews || 0, d.uniqueVisitors || 0)));
+                                    const topPages = analyticsStats?.topPages || [];
+                                    const devices = analyticsStats?.devices || { Mobile: 0, Desktop: 0, Tablet: 0 };
+                                    const totalDevices = Math.max(1, (devices.Mobile || 0) + (devices.Desktop || 0) + (devices.Tablet || 0));
+                                    const cities = analyticsStats?.cities || [];
+
+                                    return (
                                         <div>
-                                            {topPages.length === 0 ? (
-                                                <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>No pageview data recorded yet.</div>
-                                            ) : (
-                                                topPages.map((page, idx) => (
-                                                    <div key={idx} className={styles.pageVisitItem}>
-                                                        <div className={styles.pageVisitMeta}>
-                                                            <div>
-                                                                <span className={styles.pagePath}>{page.path}</span>
-                                                                <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-                                                                    {getPageFriendlyTitle(page.path)}
+                                            {/* ANALYTICS HEADER */}
+                                            <div className={styles.analyticsHeader}>
+                                                <div className={styles.analyticsHeaderTitle}>
+                                                    <h2>
+                                                        <Activity size={18} color="#4f46e5" />
+                                                        Website Traffic & User Activity Intelligence
+                                                    </h2>
+                                                </div>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                                    <div className={styles.liveBadge}>
+                                                        <span className={styles.pulseDot}></span>
+                                                        Live Telemetry
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        className={styles.refreshBtn}
+                                                        onClick={() => {
+                                                            fetchAnalyticsStats();
+                                                            fetchActivities(activitiesPage, activityCategory, activitySearch);
+                                                        }}
+                                                        title="Refresh Analytics & Activity Feed"
+                                                    >
+                                                        <RefreshCw size={13} className={loadingAnalytics ? styles.spin : ''} />
+                                                        <span>Refresh Data</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+
+                                            {/* 4 KPI METRIC CARDS */}
+                                            <div className={styles.analyticsKpiGrid}>
+                                                <div className={styles.kpiCard}>
+                                                    <div className={styles.kpiHeader}>
+                                                        <h3>Today's Unique Visitors</h3>
+                                                        <div className={styles.kpiIconBox} style={{ background: '#eef2ff', color: '#4f46e5' }}>
+                                                            <Users size={16} />
+                                                        </div>
+                                                    </div>
+                                                    <p className={styles.kpiValue}>{summary.todayUnique.toLocaleString('en-IN')}</p>
+                                                    <p className={styles.kpiSubtext}>
+                                                        <span className={`${styles.kpiTrendBadge} ${summary.todayGrowth >= 0 ? styles.trendUp : styles.trendDown}`}>
+                                                            {summary.todayGrowth >= 0 ? '↑' : '↓'} {Math.abs(summary.todayGrowth)}%
+                                                        </span>
+                                                        vs yesterday ({summary.yesterdayViews || 0} hits)
+                                                    </p>
+                                                </div>
+
+                                                <div className={styles.kpiCard}>
+                                                    <div className={styles.kpiHeader}>
+                                                        <h3>Today's Pageviews</h3>
+                                                        <div className={styles.kpiIconBox} style={{ background: '#e0f2fe', color: '#0284c7' }}>
+                                                            <Eye size={16} />
+                                                        </div>
+                                                    </div>
+                                                    <p className={styles.kpiValue}>{summary.todayViews.toLocaleString('en-IN')}</p>
+                                                    <p className={styles.kpiSubtext}>
+                                                        Total across homepage, demo & menus
+                                                    </p>
+                                                </div>
+
+                                                <div className={styles.kpiCard}>
+                                                    <div className={styles.kpiHeader}>
+                                                        <h3>Platform Actions Logged</h3>
+                                                        <div className={styles.kpiIconBox} style={{ background: '#ecfdf5', color: '#059669' }}>
+                                                            <Activity size={16} />
+                                                        </div>
+                                                    </div>
+                                                    <p className={styles.kpiValue}>{summary.totalLogs.toLocaleString('en-IN')}</p>
+                                                    <p className={styles.kpiSubtext}>
+                                                        Real-time user actions, clicks & orders
+                                                    </p>
+                                                </div>
+
+                                                <div className={styles.kpiCard}>
+                                                    <div className={styles.kpiHeader}>
+                                                        <h3>Conversions Today</h3>
+                                                        <div className={styles.kpiIconBox} style={{ background: '#f5f3ff', color: '#7c3aed' }}>
+                                                            <TrendingUp size={16} />
+                                                        </div>
+                                                    </div>
+                                                    <p className={styles.kpiValue}>{(summary.todayLeads + summary.todayOrders).toLocaleString('en-IN')}</p>
+                                                    <p className={styles.kpiSubtext}>
+                                                        <strong>{summary.todayLeads}</strong> Demo Leads · <strong>{summary.todayOrders}</strong> Orders
+                                                    </p>
+                                                </div>
+                                            </div>
+
+                                            {/* DAILY TRAFFIC TREND CHART */}
+                                            <div className={styles.analyticsCard}>
+                                                <div className={styles.analyticsCardHeader}>
+                                                    <div className={styles.analyticsCardHeaderTitle}>
+                                                        <h3>
+                                                            <BarChart3 size={15} color="#4f46e5" />
+                                                            Daily Website Traffic & Visitor Volume (Last 7 Days)
+                                                        </h3>
+                                                    </div>
+                                                    <div className={styles.chartLegend}>
+                                                        <div className={styles.legendPill}>
+                                                            <span className={styles.legendDotViews}></span>
+                                                            <span>Pageviews</span>
+                                                        </div>
+                                                        <div className={styles.legendPill}>
+                                                            <span className={styles.legendDotVisitors}></span>
+                                                            <span>Unique Visitors</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <div className={styles.chartCanvasWrapper}>
+                                                    <div className={styles.barChartRow}>
+                                                        {dailyStats.map((day, idx) => {
+                                                            const viewsPct = Math.min(100, Math.max(10, Math.round((day.pageviews / maxDailyView) * 100)));
+                                                            const visitorsPct = Math.min(100, Math.max(8, Math.round((day.uniqueVisitors / maxDailyView) * 100)));
+                                                            const isHovered = hoveredBarIndex === idx;
+
+                                                            return (
+                                                                <div
+                                                                    key={idx}
+                                                                    className={styles.dayColumn}
+                                                                    onMouseEnter={() => setHoveredBarIndex(idx)}
+                                                                    onMouseLeave={() => setHoveredBarIndex(null)}
+                                                                >
+                                                                    {isHovered && (
+                                                                        <div className={styles.chartTooltip}>
+                                                                            <span style={{ color: '#a5b4fc', fontSize: '11px' }}>{day.date}</span>
+                                                                            <span>👁️ Pageviews: {day.pageviews}</span>
+                                                                            <span>👤 Unique Visitors: {day.uniqueVisitors}</span>
+                                                                        </div>
+                                                                    )}
+                                                                    <div className={styles.barsGroup}>
+                                                                        <div
+                                                                            className={`${styles.barFill} ${styles.barViews}`}
+                                                                            style={{ height: `${viewsPct}%` }}
+                                                                            title={`Pageviews: ${day.pageviews}`}
+                                                                        />
+                                                                        <div
+                                                                            className={`${styles.barFill} ${styles.barVisitors}`}
+                                                                            style={{ height: `${visitorsPct}%` }}
+                                                                            title={`Unique Visitors: ${day.uniqueVisitors}`}
+                                                                        />
+                                                                    </div>
+                                                                    <div className={styles.columnDateLabel}>{day.date.split(',')[0]}</div>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* TWO COLUMN GRID: TOP PAGES & DEVICES / GEO */}
+                                            <div className={styles.twoColGrid}>
+                                                {/* TOP PAGES */}
+                                                <div className={styles.analyticsCard} style={{ margin: 0 }}>
+                                                    <div className={styles.analyticsCardHeader}>
+                                                        <div className={styles.analyticsCardHeaderTitle}>
+                                                            <h3>
+                                                                <Globe size={18} color="#4f46e5" />
+                                                                Top Visited Pages & Content Funnel
+                                                            </h3>
+                                                            <p>Most popular URLs and conversion checkpoints</p>
+                                                        </div>
+                                                    </div>
+                                                    <div>
+                                                        {topPages.length === 0 ? (
+                                                            <div style={{ padding: '2rem', textAlign: 'center', color: '#64748b' }}>No pageview data recorded yet.</div>
+                                                        ) : (
+                                                            topPages.map((page, idx) => (
+                                                                <div key={idx} className={styles.pageVisitItem}>
+                                                                    <div className={styles.pageVisitMeta}>
+                                                                        <div>
+                                                                            <span className={styles.pagePath}>{page.path}</span>
+                                                                            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                                                                                {getPageFriendlyTitle(page.path)}
+                                                                            </div>
+                                                                        </div>
+                                                                        <div style={{ textAlign: 'right' }}>
+                                                                            <span className={styles.pageViewsCount}>{page.count} visits</span>
+                                                                            <div style={{ fontSize: '11px', fontWeight: 550, color: '#4f46e5' }}>
+                                                                                {page.percentage}%
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                    <div className={styles.progressBarTrack}>
+                                                                        <div className={styles.progressBarFill} style={{ width: `${page.percentage}%` }} />
+                                                                    </div>
+                                                                </div>
+                                                            ))
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                {/* DEVICES & LOCATIONS */}
+                                                <div className={styles.analyticsCard} style={{ margin: 0 }}>
+                                                    <div className={styles.analyticsCardHeader}>
+                                                        <div className={styles.analyticsCardHeaderTitle}>
+                                                            <h3>
+                                                                <Smartphone size={18} color="#0891b2" />
+                                                                Device & Audience Distribution
+                                                            </h3>
+                                                            <p>Breakdown across devices and active visitor metros</p>
+                                                        </div>
+                                                    </div>
+                                                    <div className={styles.devicesList}>
+                                                        <div className={styles.deviceRow}>
+                                                            <div className={styles.deviceInfo}>
+                                                                <div className={styles.deviceIcon}>
+                                                                    <Smartphone size={18} />
+                                                                </div>
+                                                                <div>
+                                                                    <div>Mobile Devices</div>
+                                                                    <div style={{ fontSize: '11px', color: '#64748b' }}>Smartphones & handheld QR scans</div>
                                                                 </div>
                                                             </div>
                                                             <div style={{ textAlign: 'right' }}>
-                                                                <span className={styles.pageViewsCount}>{page.count} visits</span>
-                                                                <div style={{ fontSize: '11px', fontWeight: 550, color: '#4f46e5' }}>
-                                                                    {page.percentage}%
+                                                                <div className={styles.deviceStats}>{devices.Mobile || 0} visits</div>
+                                                                <div style={{ fontSize: '11px', fontWeight: 550, color: '#059669' }}>
+                                                                    {Math.round(((devices.Mobile || 0) / totalDevices) * 100)}%
                                                                 </div>
                                                             </div>
                                                         </div>
-                                                        <div className={styles.progressBarTrack}>
-                                                            <div className={styles.progressBarFill} style={{ width: `${page.percentage}%` }} />
-                                                        </div>
-                                                    </div>
-                                                ))
-                                            )}
-                                        </div>
-                                    </div>
 
-                                    {/* DEVICES & LOCATIONS */}
-                                    <div className={styles.analyticsCard} style={{ margin: 0 }}>
-                                        <div className={styles.analyticsCardHeader}>
-                                            <div className={styles.analyticsCardHeaderTitle}>
-                                                <h3>
-                                                    <Smartphone size={18} color="#0891b2" />
-                                                    Device & Audience Distribution
-                                                </h3>
-                                                <p>Breakdown across devices and active visitor metros</p>
-                                            </div>
-                                        </div>
-                                        <div className={styles.devicesList}>
-                                            <div className={styles.deviceRow}>
-                                                <div className={styles.deviceInfo}>
-                                                    <div className={styles.deviceIcon}>
-                                                        <Smartphone size={18} />
-                                                    </div>
-                                                    <div>
-                                                        <div>Mobile Devices</div>
-                                                        <div style={{ fontSize: '11px', color: '#64748b' }}>Smartphones & handheld QR scans</div>
-                                                    </div>
-                                                </div>
-                                                <div style={{ textAlign: 'right' }}>
-                                                    <div className={styles.deviceStats}>{devices.Mobile || 0} visits</div>
-                                                    <div style={{ fontSize: '11px', fontWeight: 550, color: '#059669' }}>
-                                                        {Math.round(((devices.Mobile || 0) / totalDevices) * 100)}%
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div className={styles.deviceRow}>
-                                                <div className={styles.deviceInfo}>
-                                                    <div className={styles.deviceIcon}>
-                                                        <Laptop size={18} />
-                                                    </div>
-                                                    <div>
-                                                        <div>Desktop & Laptops</div>
-                                                        <div style={{ fontSize: '11px', color: '#64748b' }}>SaaS portal & POS terminals</div>
-                                                    </div>
-                                                </div>
-                                                <div style={{ textAlign: 'right' }}>
-                                                    <div className={styles.deviceStats}>{devices.Desktop || 0} visits</div>
-                                                    <div style={{ fontSize: '11px', fontWeight: 550, color: '#4f46e5' }}>
-                                                        {Math.round(((devices.Desktop || 0) / totalDevices) * 100)}%
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            {/* TOP CITIES PILLS */}
-                                            <div style={{ marginTop: '0.75rem', paddingTop: '1rem', borderTop: '1px solid #f1f5f9' }}>
-                                                <div style={{ fontSize: '0.75rem', fontWeight: 550, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748b', marginBottom: '8px' }}>
-                                                    Top Visitor Hubs
-                                                </div>
-                                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                                    {cities.map((city, cIdx) => (
-                                                        <div key={cIdx} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '4px 10px', fontSize: '12px', fontWeight: 500, color: '#334155', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                                            <MapPin size={12} color="#6366f1" />
-                                                            {city.name} ({city.count})
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* GRANULAR USER ACTIVITY AUDIT LOG TABLE */}
-                                <div className={styles.tableSection}>
-                                    <div className={styles.tableHeader}>
-                                        <div>
-                                            <h2>User Activity & Event Audit Trail ({activitiesTotal})</h2>
-                                            <p>Granular chronological log of actions performed by visitors, registered cafes, and admins</p>
-                                        </div>
-                                    </div>
-
-                                    {/* SEARCH & CATEGORY FILTERS */}
-                                    <div className={styles.searchFilterBar}>
-                                        <div className={styles.searchInputWrapper}>
-                                            <Search size={15} className={styles.searchIcon} />
-                                            <input
-                                                type="text"
-                                                className={styles.searchInput}
-                                                placeholder="Search by user, email, cafe, IP, city, or action..."
-                                                value={activitySearch}
-                                                onChange={(e) => {
-                                                    setActivitySearch(e.target.value);
-                                                    fetchActivities(1, activityCategory, e.target.value);
-                                                }}
-                                            />
-                                        </div>
-
-                                        <div className={styles.categoryPills}>
-                                            {[
-                                                { id: 'all', label: 'All Activities' },
-                                                { id: 'Traffic', label: 'Traffic & Views' },
-                                                { id: 'Orders', label: 'Customer Orders' },
-                                                { id: 'Lead', label: 'Demo Leads' },
-                                                { id: 'Auth', label: 'Admin & Auth' },
-                                                { id: 'Operations', label: 'Operations' }
-                                            ].map(cat => (
-                                                <button
-                                                    key={cat.id}
-                                                    type="button"
-                                                    className={`${styles.categoryPill} ${activityCategory === cat.id ? styles.activeCategoryPill : ''}`}
-                                                    onClick={() => {
-                                                        setActivityCategory(cat.id);
-                                                        fetchActivities(1, cat.id, activitySearch);
-                                                    }}
-                                                >
-                                                    {cat.label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-
-                                    {/* ACTIVITY STREAM TABLE */}
-                                    <div className={styles.tableWrapper}>
-                                        <table className={styles.table}>
-                                            <thead>
-                                                <tr>
-                                                    <th>Timestamp</th>
-                                                    <th>User / Identity</th>
-                                                    <th>Category</th>
-                                                    <th>Action Performed</th>
-                                                    <th>Page / Context</th>
-                                                    <th>Device & Location</th>
-                                                    <th>IP Address</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                {loadingAnalytics ? (
-                                                    <tr>
-                                                        <td colSpan={7} style={{ textAlign: 'center', padding: '0' }}>
-                                                            <div className={styles.tableLoaderContainer}>
-                                                                <div className={styles.tableSpinnerRing}></div>
-                                                                <span className={styles.tableLoaderText}>Loading activity telemetry audit log...</span>
+                                                        <div className={styles.deviceRow}>
+                                                            <div className={styles.deviceInfo}>
+                                                                <div className={styles.deviceIcon}>
+                                                                    <Laptop size={18} />
+                                                                </div>
+                                                                <div>
+                                                                    <div>Desktop & Laptops</div>
+                                                                    <div style={{ fontSize: '11px', color: '#64748b' }}>SaaS portal & POS terminals</div>
+                                                                </div>
                                                             </div>
-                                                        </td>
-                                                    </tr>
-                                                ) : activities.length === 0 ? (
-                                                    <tr>
-                                                        <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
-                                                            No activity matches the current search or filter.
-                                                        </td>
-                                                    </tr>
-                                                ) : (
-                                                    activities.map(act => {
-                                                        const userObj = act.user || {};
-                                                        const isGuest = !userObj.role || userObj.role === 'guest';
-                                                        const isOrder = act.category === 'Orders';
-                                                        const isLead = act.category === 'Lead';
-                                                        const isAuth = act.category === 'Auth';
+                                                            <div style={{ textAlign: 'right' }}>
+                                                                <div className={styles.deviceStats}>{devices.Desktop || 0} visits</div>
+                                                                <div style={{ fontSize: '11px', fontWeight: 550, color: '#4f46e5' }}>
+                                                                    {Math.round(((devices.Desktop || 0) / totalDevices) * 100)}%
+                                                                </div>
+                                                            </div>
+                                                        </div>
 
-                                                        let badgeClass = styles.badgeTraffic;
-                                                        if (isOrder) badgeClass = styles.badgeOrder;
-                                                        else if (isLead) badgeClass = styles.badgeLead;
-                                                        else if (isAuth) badgeClass = styles.badgeAuth;
-                                                        else if (act.category === 'Operations') badgeClass = styles.badgeOperations;
-
-                                                        return (
-                                                            <tr key={act._id}>
-                                                                <td style={{ fontSize: '12px', fontWeight: 500, color: '#64748b', whiteSpace: 'nowrap' }}>
-                                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                                                                        <Clock size={12} color="#94a3b8" />
-                                                                        {formatActivityTime(act.timestamp)}
+                                                        {/* TOP CITIES PILLS */}
+                                                        <div style={{ marginTop: '0.75rem', paddingTop: '1rem', borderTop: '1px solid #f1f5f9' }}>
+                                                            <div style={{ fontSize: '0.75rem', fontWeight: 550, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#64748b', marginBottom: '8px' }}>
+                                                                Top Visitor Hubs
+                                                            </div>
+                                                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                                                {cities.map((city, cIdx) => (
+                                                                    <div key={cIdx} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '4px 10px', fontSize: '12px', fontWeight: 500, color: '#334155', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                                                        <MapPin size={12} color="#6366f1" />
+                                                                        {city.name} ({city.count})
                                                                     </div>
-                                                                </td>
-                                                                <td>
-                                                                    <div>
-                                                                        <div style={{ fontWeight: 550, color: '#0f172a', fontSize: '13px' }}>
-                                                                            {userObj.name || (isGuest ? 'Guest Visitor' : 'User')}
-                                                                            {userObj.role && (
-                                                                                <span className={`${styles.userRoleBadge} ${userObj.role === 'super_admin' ? styles.roleSuperAdmin : userObj.role === 'admin' ? styles.roleOwner : styles.roleVisitor}`}>
-                                                                                    {userObj.role.replace('_', ' ')}
-                                                                                </span>
-                                                                            )}
-                                                                        </div>
-                                                                        <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                                                            {userObj.tenantName && userObj.tenantName !== 'Public Web' ? (
-                                                                                <span>🏪 {userObj.tenantName}</span>
-                                                                            ) : (
-                                                                                <span>{userObj.email}</span>
-                                                                            )}
-                                                                        </div>
-                                                                    </div>
-                                                                </td>
-                                                                <td>
-                                                                    <span className={`${styles.eventBadge} ${badgeClass}`}>
-                                                                        {act.category || 'General'}
-                                                                    </span>
-                                                                </td>
-                                                                <td>
-                                                                    <div style={{ fontWeight: 500, color: '#1e293b', fontSize: '13px' }}>
-                                                                        {act.action}
-                                                                    </div>
-                                                                </td>
-                                                                <td>
-                                                                    <span style={{ fontFamily: 'monospace', fontSize: '12px', background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', color: '#475569' }}>
-                                                                        {act.path || '/'}
-                                                                    </span>
-                                                                </td>
-                                                                <td>
-                                                                    <div style={{ fontSize: '12px', color: '#334155' }}>
-                                                                        <div style={{ fontWeight: 600 }}>{act.city || 'Bangalore'}, {act.country || 'India'}</div>
-                                                                        <div style={{ fontSize: '11px', color: '#64748b' }}>
-                                                                            {act.device || 'Desktop'} · {act.browser || 'Chrome'}
-                                                                        </div>
-                                                                    </div>
-                                                                </td>
-                                                                <td style={{ fontSize: '11px', fontFamily: 'monospace', color: '#64748b' }}>
-                                                                    {act.ip || '127.0.0.1'}
-                                                                </td>
-                                                            </tr>
-                                                        );
-                                                    })
-                                                )}
-                                            </tbody>
-                                        </table>
-                                    </div>
-
-                                    {/* ACTIVITIES PAGINATION */}
-                                    {activitiesTotal > 0 && (
-                                        <div className={styles.paginationBar}>
-                                            <div className={styles.paginationInfo}>
-                                                Showing <strong>{(activitiesPage - 1) * 12 + 1}</strong> to <strong>{Math.min(activitiesPage * 12, activitiesTotal)}</strong> of <strong>{activitiesTotal}</strong> events
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
                                             </div>
-                                            <div className={styles.paginationControls}>
-                                                <button
-                                                    type="button"
-                                                    className={styles.pageBtn}
-                                                    disabled={activitiesPage === 1}
-                                                    onClick={() => fetchActivities(Math.max(1, activitiesPage - 1), activityCategory, activitySearch)}
-                                                    title="Previous Page"
-                                                >
-                                                    <ChevronLeft size={16} />
-                                                </button>
-                                                <span style={{ fontSize: '12px', fontWeight: 550, color: '#475569', padding: '0 8px' }}>
-                                                    Page {activitiesPage} of {activitiesPages}
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    className={styles.pageBtn}
-                                                    disabled={activitiesPage === activitiesPages}
-                                                    onClick={() => fetchActivities(Math.min(activitiesPages, activitiesPage + 1), activityCategory, activitySearch)}
-                                                    title="Next Page"
-                                                >
-                                                    <ChevronRight size={16} />
-                                                </button>
+
+                                            {/* GRANULAR USER ACTIVITY AUDIT LOG TABLE */}
+                                            <div className={styles.tableSection}>
+                                                <div className={styles.tableHeader}>
+                                                    <div>
+                                                        <h2>User Activity & Event Audit Trail ({activitiesTotal})</h2>
+                                                        <p>Granular chronological log of actions performed by visitors, registered cafes, and admins</p>
+                                                    </div>
+                                                </div>
+
+                                                {/* SEARCH & CATEGORY FILTERS */}
+                                                <div className={styles.searchFilterBar}>
+                                                    <div className={styles.searchInputWrapper}>
+                                                        <Search size={15} className={styles.searchIcon} />
+                                                        <input
+                                                            type="text"
+                                                            className={styles.searchInput}
+                                                            placeholder="Search by user, email, cafe, IP, city, or action..."
+                                                            value={activitySearch}
+                                                            onChange={(e) => {
+                                                                setActivitySearch(e.target.value);
+                                                                fetchActivities(1, activityCategory, e.target.value);
+                                                            }}
+                                                        />
+                                                    </div>
+
+                                                    <div className={styles.categoryPills}>
+                                                        {[
+                                                            { id: 'all', label: 'All Activities' },
+                                                            { id: 'Traffic', label: 'Traffic & Views' },
+                                                            { id: 'Orders', label: 'Customer Orders' },
+                                                            { id: 'Lead', label: 'Demo Leads' },
+                                                            { id: 'Auth', label: 'Admin & Auth' },
+                                                            { id: 'Operations', label: 'Operations' }
+                                                        ].map(cat => (
+                                                            <button
+                                                                key={cat.id}
+                                                                type="button"
+                                                                className={`${styles.categoryPill} ${activityCategory === cat.id ? styles.activeCategoryPill : ''}`}
+                                                                onClick={() => {
+                                                                    setActivityCategory(cat.id);
+                                                                    fetchActivities(1, cat.id, activitySearch);
+                                                                }}
+                                                            >
+                                                                {cat.label}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+
+                                                {/* ACTIVITY STREAM TABLE */}
+                                                <div className={styles.tableWrapper}>
+                                                    <table className={styles.table}>
+                                                        <thead>
+                                                            <tr>
+                                                                <th>Timestamp</th>
+                                                                <th>User / Identity</th>
+                                                                <th>Category</th>
+                                                                <th>Action Performed</th>
+                                                                <th>Page / Context</th>
+                                                                <th>Device & Location</th>
+                                                                <th>IP Address</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {loadingAnalytics ? (
+                                                                <tr>
+                                                                    <td colSpan={7} style={{ textAlign: 'center', padding: '0' }}>
+                                                                        <div className={styles.tableLoaderContainer}>
+                                                                            <div className={styles.tableSpinnerRing}></div>
+                                                                            <span className={styles.tableLoaderText}>Loading activity telemetry audit log...</span>
+                                                                        </div>
+                                                                    </td>
+                                                                </tr>
+                                                            ) : activities.length === 0 ? (
+                                                                <tr>
+                                                                    <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem', color: '#64748b' }}>
+                                                                        No activity matches the current search or filter.
+                                                                    </td>
+                                                                </tr>
+                                                            ) : (
+                                                                activities.map(act => {
+                                                                    const userObj = act.user || {};
+                                                                    const isGuest = !userObj.role || userObj.role === 'guest';
+                                                                    const isOrder = act.category === 'Orders';
+                                                                    const isLead = act.category === 'Lead';
+                                                                    const isAuth = act.category === 'Auth';
+
+                                                                    let badgeClass = styles.badgeTraffic;
+                                                                    if (isOrder) badgeClass = styles.badgeOrder;
+                                                                    else if (isLead) badgeClass = styles.badgeLead;
+                                                                    else if (isAuth) badgeClass = styles.badgeAuth;
+                                                                    else if (act.category === 'Operations') badgeClass = styles.badgeOperations;
+
+                                                                    return (
+                                                                        <tr key={act._id}>
+                                                                            <td style={{ fontSize: '12px', fontWeight: 500, color: '#64748b', whiteSpace: 'nowrap' }}>
+                                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                                                                    <Clock size={12} color="#94a3b8" />
+                                                                                    {formatActivityTime(act.timestamp)}
+                                                                                </div>
+                                                                            </td>
+                                                                            <td>
+                                                                                <div>
+                                                                                    <div style={{ fontWeight: 550, color: '#0f172a', fontSize: '13px' }}>
+                                                                                        {userObj.name || (isGuest ? 'Guest Visitor' : 'User')}
+                                                                                        {userObj.role && (
+                                                                                            <span className={`${styles.userRoleBadge} ${userObj.role === 'super_admin' ? styles.roleSuperAdmin : userObj.role === 'admin' ? styles.roleOwner : styles.roleVisitor}`}>
+                                                                                                {userObj.role.replace('_', ' ')}
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </div>
+                                                                                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                                                        {userObj.tenantName && userObj.tenantName !== 'Public Web' ? (
+                                                                                            <span>🏪 {userObj.tenantName}</span>
+                                                                                        ) : (
+                                                                                            <span>{userObj.email}</span>
+                                                                                        )}
+                                                                                    </div>
+                                                                                </div>
+                                                                            </td>
+                                                                            <td>
+                                                                                <span className={`${styles.eventBadge} ${badgeClass}`}>
+                                                                                    {act.category || 'General'}
+                                                                                </span>
+                                                                            </td>
+                                                                            <td>
+                                                                                <div style={{ fontWeight: 500, color: '#1e293b', fontSize: '13px' }}>
+                                                                                    {act.action}
+                                                                                </div>
+                                                                            </td>
+                                                                            <td>
+                                                                                <span style={{ fontFamily: 'monospace', fontSize: '12px', background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', color: '#475569' }}>
+                                                                                    {act.path || '/'}
+                                                                                </span>
+                                                                            </td>
+                                                                            <td>
+                                                                                <div style={{ fontSize: '12px', color: '#334155' }}>
+                                                                                    <div style={{ fontWeight: 600 }}>{act.city || 'Bangalore'}, {act.country || 'India'}</div>
+                                                                                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                                                        {act.device || 'Desktop'} · {act.browser || 'Chrome'}
+                                                                                    </div>
+                                                                                </div>
+                                                                            </td>
+                                                                            <td style={{ fontSize: '11px', fontFamily: 'monospace', color: '#64748b' }}>
+                                                                                {act.ip || '127.0.0.1'}
+                                                                            </td>
+                                                                        </tr>
+                                                                    );
+                                                                })
+                                                            )}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+
+                                                {/* ACTIVITIES PAGINATION */}
+                                                {activitiesTotal > 0 && (
+                                                    <div className={styles.paginationBar}>
+                                                        <div className={styles.paginationInfo}>
+                                                            Showing <strong>{(activitiesPage - 1) * 12 + 1}</strong> to <strong>{Math.min(activitiesPage * 12, activitiesTotal)}</strong> of <strong>{activitiesTotal}</strong> events
+                                                        </div>
+                                                        <div className={styles.paginationControls}>
+                                                            <button
+                                                                type="button"
+                                                                className={styles.pageBtn}
+                                                                disabled={activitiesPage === 1}
+                                                                onClick={() => fetchActivities(Math.max(1, activitiesPage - 1), activityCategory, activitySearch)}
+                                                                title="Previous Page"
+                                                            >
+                                                                <ChevronLeft size={16} />
+                                                            </button>
+                                                            <span style={{ fontSize: '12px', fontWeight: 550, color: '#475569', padding: '0 8px' }}>
+                                                                Page {activitiesPage} of {activitiesPages}
+                                                            </span>
+                                                            <button
+                                                                type="button"
+                                                                className={styles.pageBtn}
+                                                                disabled={activitiesPage === activitiesPages}
+                                                                onClick={() => fetchActivities(Math.min(activitiesPages, activitiesPage + 1), activityCategory, activitySearch)}
+                                                                title="Next Page"
+                                                            >
+                                                                <ChevronRight size={16} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                )}
                                             </div>
                                         </div>
-                                    )}
-                                </div>
-                            </div>
-                        );
-                    })()}
-                    </motion.div>
-                    )}
+                                    );
+                                })()}
+                            </motion.div>
+                        )}
                     </AnimatePresence>
 
                 </div>
@@ -3234,367 +3297,668 @@ const SuperAdminDashboard = () => {
             {/* MODAL: EDIT CAFE & USER DETAILS */}
             {showEditUserModal && editingUserTenant && (
                 <div className={styles.modalOverlay} onClick={() => setShowEditUserModal(false)}>
-                    <div className={styles.modalContent} onClick={(e) => e.stopPropagation()} style={{ maxWidth: 480 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                            <div>
-                                <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: '#0f172a' }}>
-                                    Edit Cafe & User Details
-                                </h2>
-                                <span style={{ fontSize: '12px', color: '#64748b' }}>
-                                    Update credentials & profile for {editingUserTenant.name}
-                                </span>
+                    <div
+                        className={styles.modalContent}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            maxWidth: 640,
+                            minHeight: 520,
+                            padding: '24px 28px',
+                            borderRadius: '24px',
+                            boxShadow: '0 25px 70px rgba(15, 23, 42, 0.22)',
+                            border: '1px solid #e2e8f0',
+                            maxHeight: '92vh',
+                            overflowY: 'auto',
+                            display: 'flex',
+                            flexDirection: 'column'
+                        }}
+                    >
+                        {/* Modal Header */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 18 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+
+                                <div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                        <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: '#0f172a' }}>
+                                            Edit Cafe & User Details
+                                        </h2>
+
+                                    </div>
+
+                                </div>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => setShowEditUserModal(false)}
-                                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b' }}
+                                style={{
+                                    background: '#f1f5f9',
+                                    border: 'none',
+                                    cursor: 'pointer',
+                                    color: '#64748b',
+                                    width: 32,
+                                    height: 32,
+                                    borderRadius: '50%',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    transition: '0.2s'
+                                }}
                             >
-                                <X size={20} />
+                                <X size={18} />
                             </button>
                         </div>
 
-                        <form onSubmit={handleSaveEditUser}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                                <div>
-                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                                        Cafe / Restaurant Name *
-                                    </label>
-                                    <div style={{ position: 'relative' }}>
-                                        <Building size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                                        <input
-                                            type="text"
-                                            required
-                                            value={editUserForm.cafeName}
-                                            onChange={(e) => setEditUserForm({ ...editUserForm, cafeName: e.target.value })}
-                                            style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                            placeholder="e.g. The Landmark"
-                                        />
-                                    </div>
-                                </div>
+                        {/* Segmented Tab Navigation */}
+                        <div style={{
+                            background: '#f1f5f9',
+                            padding: '4px',
+                            borderRadius: '12px',
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: '6px',
+                            marginBottom: 20
+                        }}>
+                            <button
+                                type="button"
+                                onClick={() => setEditUserActiveTab('profile')}
+                                style={{
+                                    padding: '9px 14px',
+                                    border: 'none',
+                                    borderRadius: '9px',
+                                    fontSize: '12.5px',
+                                    fontWeight: editUserActiveTab === 'profile' ? 750 : 600,
+                                    background: editUserActiveTab === 'profile' ? '#ffffff' : 'transparent',
+                                    color: editUserActiveTab === 'profile' ? '#0f172a' : '#64748b',
+                                    boxShadow: editUserActiveTab === 'profile' ? '0 2px 8px rgba(0,0,0,0.06)' : 'none',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 8,
+                                    transition: 'all 0.2s'
+                                }}
+                            >
+                                <User size={15} color={editUserActiveTab === 'profile' ? '#4f46e5' : '#64748b'} />
+                                Profile & Credentials
+                            </button>
 
-                                <div>
-                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                                        Owner / Admin Name
-                                    </label>
-                                    <div style={{ position: 'relative' }}>
-                                        <User size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                                        <input
-                                            type="text"
-                                            value={editUserForm.adminName}
-                                            onChange={(e) => setEditUserForm({ ...editUserForm, adminName: e.target.value })}
-                                            style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                            placeholder="e.g. Naveen"
-                                        />
-                                    </div>
-                                </div>
+                            <button
+                                type="button"
+                                onClick={() => setEditUserActiveTab('plan')}
+                                style={{
+                                    padding: '9px 14px',
+                                    border: 'none',
+                                    borderRadius: '9px',
+                                    fontSize: '12.5px',
+                                    fontWeight: editUserActiveTab === 'plan' ? 750 : 600,
+                                    background: editUserActiveTab === 'plan' ? '#ffffff' : 'transparent',
+                                    color: editUserActiveTab === 'plan' ? '#0f172a' : '#64748b',
+                                    boxShadow: editUserActiveTab === 'plan' ? '0 2px 8px rgba(0,0,0,0.06)' : 'none',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 8,
+                                    transition: 'all 0.2s'
+                                }}
+                            >
+                                <Zap size={15} color={editUserActiveTab === 'plan' ? '#ea580c' : '#64748b'} />
+                                Subscription & Features
+                                <span style={{
+                                    fontSize: '10.5px',
+                                    padding: '1px 7px',
+                                    borderRadius: '100px',
+                                    background: '#eff6ff',
+                                    color: '#2563eb',
+                                    fontWeight: 700
+                                }}>
+                                    {editUserForm.plan.toUpperCase()}
+                                </span>
+                            </button>
+                        </div>
 
-                                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 10 }}>
-                                    <div>
-                                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                                            Gmail / Email Address *
-                                        </label>
-                                        <div style={{ position: 'relative' }}>
-                                            <Mail size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                                            <input
-                                                type="email"
-                                                required
-                                                value={editUserForm.email}
-                                                onChange={(e) => setEditUserForm({ ...editUserForm, email: e.target.value })}
-                                                style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                                placeholder="owner@gmail.com"
-                                            />
+                        <form onSubmit={handleSaveEditUser} style={{ display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'space-between' }}>
+                            <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+                                {editUserActiveTab === 'profile' ? (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                                        {/* 2-Column Grid for Cafe and Admin Name */}
+                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                                            <div>
+                                                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 650, color: '#334155', marginBottom: 5 }}>
+                                                    Cafe / Restaurant Name *
+                                                </label>
+                                                <div style={{ position: 'relative' }}>
+                                                    <Building size={15} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                                                    <input
+                                                        type="text"
+                                                        required
+                                                        value={editUserForm.cafeName}
+                                                        onChange={(e) => setEditUserForm({ ...editUserForm, cafeName: e.target.value })}
+                                                        style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '13px', background: '#ffffff', boxSizing: 'border-box' }}
+                                                        placeholder="e.g. Cafee"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div>
+                                                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 650, color: '#334155', marginBottom: 5 }}>
+                                                    Owner / Admin Name
+                                                </label>
+                                                <div style={{ position: 'relative' }}>
+                                                    <User size={15} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                                                    <input
+                                                        type="text"
+                                                        value={editUserForm.adminName}
+                                                        onChange={(e) => setEditUserForm({ ...editUserForm, adminName: e.target.value })}
+                                                        style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '13px', background: '#ffffff', boxSizing: 'border-box' }}
+                                                        placeholder="e.g. Deepak"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* 2-Column Grid for Email and Mobile */}
+                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                                            <div>
+                                                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 650, color: '#334155', marginBottom: 5 }}>
+                                                    Gmail / Email Address *
+                                                </label>
+                                                <div style={{ position: 'relative' }}>
+                                                    <Mail size={15} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                                                    <input
+                                                        type="email"
+                                                        required
+                                                        value={editUserForm.email}
+                                                        onChange={(e) => setEditUserForm({ ...editUserForm, email: e.target.value })}
+                                                        style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '13px', background: '#ffffff', boxSizing: 'border-box' }}
+                                                        placeholder="owner@gmail.com"
+                                                    />
+                                                </div>
+                                                <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: 3, display: 'block' }}>
+                                                    Credentials and notifications are dispatched to this email
+                                                </span>
+                                            </div>
+
+                                            <div>
+                                                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 650, color: '#334155', marginBottom: 5 }}>
+                                                    Mobile Number
+                                                </label>
+                                                <div style={{ position: 'relative' }}>
+                                                    <Phone size={15} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                                                    <input
+                                                        type="tel"
+                                                        maxLength={10}
+                                                        value={editUserForm.phone}
+                                                        onChange={(e) => setEditUserForm({ ...editUserForm, phone: e.target.value.replace(/\D/g, '') })}
+                                                        style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '10px', border: '1px solid #cbd5e1', fontSize: '13px', background: '#ffffff', boxSizing: 'border-box' }}
+                                                        placeholder="10-digit mobile"
+                                                    />
+                                                </div>
+                                                <span style={{ fontSize: '10.5px', color: '#64748b', marginTop: 3, display: 'block' }}>
+                                                    Primary WhatsApp & SMS number
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        {/* Unified Password Management Card */}
+                                        <div style={{
+                                            background: '#f8fafc',
+                                            border: '1.5px solid #e2e8f0',
+                                            borderRadius: '16px',
+                                            padding: '16px 18px',
+                                            marginTop: 4
+                                        }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                                                <div style={{ fontSize: '13px', fontWeight: 750, color: '#1e293b', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                    <Lock size={15} color="#4f46e5" />
+                                                    Password Management
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    disabled={isSendingResetEmail}
+                                                    onClick={() => handleSendResetPasswordEmail(editingUserTenant)}
+                                                    style={{
+                                                        background: '#ffffff',
+                                                        color: '#4f46e5',
+                                                        border: '1.5px solid #c7d2fe',
+                                                        borderRadius: '8px',
+                                                        padding: '5px 12px',
+                                                        fontSize: '11.5px',
+                                                        fontWeight: 700,
+                                                        cursor: isSendingResetEmail ? 'not-allowed' : 'pointer',
+                                                        display: 'flex',
+                                                        alignItems: 'center',
+                                                        gap: 6,
+                                                        whiteSpace: 'nowrap',
+                                                        boxShadow: '0 1px 3px rgba(79, 70, 229, 0.08)'
+                                                    }}
+                                                >
+                                                    <Send size={12} /> {isSendingResetEmail ? 'Dispatching...' : 'Dispatch Email Now'}
+                                                </button>
+                                            </div>
+
+                                            <div style={{ position: 'relative' }}>
+                                                <KeyRound size={15} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                                                <input
+                                                    type={showEditPassword ? 'text' : 'password'}
+                                                    value={editUserForm.password}
+                                                    onChange={(e) => setEditUserForm({ ...editUserForm, password: e.target.value })}
+                                                    placeholder="Enter new password (leave empty to keep current)"
+                                                    style={{
+                                                        width: '100%',
+                                                        padding: '10px 40px 10px 36px',
+                                                        borderRadius: '10px',
+                                                        border: '1px solid #cbd5e1',
+                                                        fontSize: '13px',
+                                                        background: '#ffffff',
+                                                        boxSizing: 'border-box'
+                                                    }}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setShowEditPassword(!showEditPassword)}
+                                                    style={{
+                                                        position: 'absolute',
+                                                        right: 10,
+                                                        top: '50%',
+                                                        transform: 'translateY(-50%)',
+                                                        background: 'transparent',
+                                                        border: 'none',
+                                                        cursor: 'pointer',
+                                                        color: '#64748b',
+                                                        padding: 4
+                                                    }}
+                                                    title={showEditPassword ? "Hide password" : "Show password"}
+                                                >
+                                                    {showEditPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                                                </button>
+                                            </div>
+
+                                            {editUserForm.password && (
+                                                <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: '12px', color: '#334155', cursor: 'pointer' }}>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={editUserForm.sendEmailNotification}
+                                                        onChange={(e) => setEditUserForm({ ...editUserForm, sendEmailNotification: e.target.checked })}
+                                                    />
+                                                    <span>
+                                                        Email these new credentials to <strong>{editUserForm.email}</strong> on save
+                                                    </span>
+                                                </label>
+                                            )}
                                         </div>
                                     </div>
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                                        {/* Custom Subscription Plan Dropdown */}
+                                        {(() => {
+                                            const currentPlan = PLAN_OPTIONS.find(o => o.id === editUserForm.plan) || PLAN_OPTIONS[0];
+                                            return (
+                                                <div style={{ position: 'relative', width: '100%', maxWidth: '380px' }}>
+                                                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 650, color: '#334155', marginBottom: 6 }}>
+                                                        Active Subscription Plan
+                                                    </label>
 
-                                    <div>
-                                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                                            Mobile Number
-                                        </label>
-                                        <div style={{ position: 'relative' }}>
-                                            <Phone size={15} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                                            <input
-                                                type="tel"
-                                                maxLength={10}
-                                                value={editUserForm.phone}
-                                                onChange={(e) => setEditUserForm({ ...editUserForm, phone: e.target.value.replace(/\D/g, '') })}
-                                                style={{ width: '100%', padding: '9px 12px 9px 34px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px' }}
-                                                placeholder="10-digit mobile"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
+                                                    <div
+                                                        onClick={() => setPlanDropdownOpen(!planDropdownOpen)}
+                                                        style={{
+                                                            width: '100%',
+                                                            padding: '8px 12px',
+                                                            borderRadius: '10px',
+                                                            border: `1.5px solid ${planDropdownOpen ? '#4f46e5' : '#cbd5e1'}`,
+                                                            background: '#ffffff',
+                                                            boxSizing: 'border-box',
+                                                            cursor: 'pointer',
+                                                            display: 'flex',
+                                                            alignItems: 'center',
+                                                            justifyContent: 'space-between',
+                                                            boxShadow: planDropdownOpen ? '0 0 0 3px rgba(79, 70, 229, 0.12)' : '0 1px 2px rgba(0,0,0,0.03)',
+                                                            transition: 'all 0.2s'
+                                                        }}
+                                                    >
+                                                        <div style={{ minWidth: 0, textAlign: 'left', flex: 1, paddingRight: 8 }}>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'nowrap' }}>
+                                                                <span style={{ fontWeight: 750, fontSize: '13px', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                                                    {currentPlan.name}
+                                                                </span>
+                                                                <span style={{
+                                                                    fontSize: '11px',
+                                                                    fontWeight: 750,
+                                                                    padding: '1px 6px',
+                                                                    borderRadius: '5px',
+                                                                    background: currentPlan.bgColor,
+                                                                    color: currentPlan.accentColor,
+                                                                    whiteSpace: 'nowrap'
+                                                                }}>
+                                                                    {currentPlan.price}
+                                                                </span>
+                                                            </div>
+                                                            <div style={{ fontSize: '10.5px', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 1 }}>
+                                                                {currentPlan.desc}
+                                                            </div>
+                                                        </div>
 
-                                {/* Subscription Plan Tier Selector */}
-                                <div>
-                                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                                        Subscription Plan Tier
-                                    </label>
-                                    <select
-                                        value={editUserForm.plan}
-                                        onChange={(e) => {
-                                            const p = e.target.value;
-                                            let pr = 499;
-                                            if (p === 'growth') pr = 799;
-                                            if (p === 'pro') pr = 999;
-                                            if (p === 'free_trial') pr = 0;
-                                            if (p === 'custom') {
-                                                pr = 499 + (editUserForm.customAddons || []).reduce((acc, k) => {
-                                                    const ad = CUSTOM_ADDONS.find(a => a.id === k);
-                                                    return acc + (ad?.price || 0);
-                                                }, 0);
-                                            }
-                                            setEditUserForm(prev => ({
-                                                ...prev,
-                                                plan: p,
-                                                customPrice: pr,
-                                                trialFeatureMode: prev.trialFeatureMode || 'all'
-                                            }));
-                                        }}
-                                        style={{
-                                            width: '100%',
-                                            padding: '9px 12px',
-                                            borderRadius: '8px',
-                                            border: '1px solid #cbd5e1',
-                                            fontSize: '13px',
-                                            fontWeight: 550,
-                                            color: '#0f172a',
-                                            background: '#ffffff'
-                                        }}
-                                    >
-                                        <option value="starter">Starter Plan (₹499/mo) — Counter POS, Menu, Orders, Dashboard, Settings</option>
-                                        <option value="growth">Growth Plan ★ (₹799/mo) — Starter + Table Suite (QR, KDS, Temp, Layout) + Khata + Item Summary</option>
-                                        <option value="pro">Pro Plan ■ (₹999/mo) — All 16 Modules Unlocked</option>
-                                        <option value="custom">Custom Plan (Base ₹499 + Modular Add-ons)</option>
-                                        <option value="free_trial">14-Day Free Trial (₹0)</option>
-                                    </select>
-                                </div>
-
-                                {/* Custom Plan Add-ons Builder if Custom is Selected */}
-                                {editUserForm.plan === 'custom' && (
-                                    <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', marginBottom: 8 }}>
-                                            Custom Add-ons Builder (Base Starter: ₹499/mo)
-                                        </div>
-                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>
-                                            {CUSTOM_ADDONS.map(addon => {
-                                                const isChecked = (editUserForm.customAddons || []).includes(addon.id);
-                                                return (
-                                                    <label key={addon.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '12px', color: '#334155', cursor: 'pointer' }}>
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={isChecked}
-                                                            onChange={(e) => {
-                                                                const prevList = editUserForm.customAddons || [];
-                                                                const nextList = e.target.checked
-                                                                    ? [...prevList, addon.id]
-                                                                    : prevList.filter(k => k !== addon.id);
-                                                                const newPrice = 499 + nextList.reduce((acc, k) => {
-                                                                    const ad = CUSTOM_ADDONS.find(a => a.id === k);
-                                                                    return acc + (ad?.price || 0);
-                                                                }, 0);
-                                                                setEditUserForm(prev => ({
-                                                                    ...prev,
-                                                                    customAddons: nextList,
-                                                                    customPrice: newPrice
-                                                                }));
+                                                        <ChevronDown
+                                                            size={17}
+                                                            color="#64748b"
+                                                            style={{
+                                                                transform: planDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                                                                transition: 'transform 0.2s',
+                                                                flexShrink: 0
                                                             }}
                                                         />
-                                                        <span style={{ fontWeight: 600 }}>{addon.name}</span>
-                                                        <span style={{ marginLeft: 'auto', color: '#2563eb', fontWeight: 700 }}>+₹{addon.price}/mo</span>
-                                                    </label>
-                                                );
-                                            })}
-                                        </div>
-                                        <div style={{ marginTop: 8, paddingTop: 6, borderTop: '1px solid #e2e8f0', fontSize: '12px', fontWeight: 800, color: '#0f172a', textAlign: 'right' }}>
-                                            Calculated Total: ₹{editUserForm.customPrice}/month
-                                        </div>
-                                    </div>
-                                )}
+                                                    </div>
 
-                                {/* 14-Day Free Trial Features Customizer */}
-                                {editUserForm.plan === 'free_trial' && (
-                                    <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', marginBottom: 8 }}>
-                                            14-Day Free Trial Feature Access
-                                        </div>
-                                        <div style={{ display: 'flex', gap: 14, marginBottom: 10 }}>
-                                            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '12px', fontWeight: 600, color: '#334155', cursor: 'pointer' }}>
-                                                <input
-                                                    type="radio"
-                                                    name="editTrialFeatureMode"
-                                                    value="all"
-                                                    checked={editUserForm.trialFeatureMode !== 'custom'}
-                                                    onChange={() => setEditUserForm(prev => ({ ...prev, trialFeatureMode: 'all', customAddons: [] }))}
-                                                />
-                                                Full Access (All 16 Modules Unlocked)
-                                            </label>
-                                            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '12px', fontWeight: 600, color: '#334155', cursor: 'pointer' }}>
-                                                <input
-                                                    type="radio"
-                                                    name="editTrialFeatureMode"
-                                                    value="custom"
-                                                    checked={editUserForm.trialFeatureMode === 'custom'}
-                                                    onChange={() => setEditUserForm(prev => ({ ...prev, trialFeatureMode: 'custom' }))}
-                                                />
-                                                Custom Trial Features
-                                            </label>
-                                        </div>
-
-                                        {editUserForm.trialFeatureMode === 'custom' && (
-                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6, paddingTop: 6, borderTop: '1px solid #e2e8f0' }}>
-                                                <span style={{ fontSize: '11px', color: '#64748b', marginBottom: 4 }}>
-                                                    Base starter modules are always included. Select which extra modules to unlock for this trial:
-                                                </span>
-                                                {CUSTOM_ADDONS.map(addon => {
-                                                    const isChecked = (editUserForm.customAddons || []).includes(addon.id);
-                                                    return (
-                                                        <label key={addon.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '12px', color: '#334155', cursor: 'pointer' }}>
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={isChecked}
-                                                                onChange={(e) => {
-                                                                    const prevList = editUserForm.customAddons || [];
-                                                                    const nextList = e.target.checked
-                                                                        ? [...prevList, addon.id]
-                                                                        : prevList.filter(k => k !== addon.id);
-                                                                    setEditUserForm(prev => ({ ...prev, customAddons: nextList }));
-                                                                }}
+                                                    {/* Dropdown Menu Options (Clean 1-Frame, No Emojis, No Scroll) */}
+                                                    {planDropdownOpen && (
+                                                        <>
+                                                            <div
+                                                                onClick={() => setPlanDropdownOpen(false)}
+                                                                style={{ position: 'fixed', inset: 0, zIndex: 998 }}
                                                             />
-                                                            <span style={{ fontWeight: 600 }}>{addon.name}</span>
-                                                        </label>
-                                                    );
-                                                })}
+                                                            <div style={{
+                                                                position: 'absolute',
+                                                                top: 'calc(100% + 5px)',
+                                                                left: 0,
+                                                                right: 0,
+                                                                background: '#ffffff',
+                                                                borderRadius: '12px',
+                                                                border: '1.5px solid #e2e8f0',
+                                                                boxShadow: '0 16px 36px -6px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(0, 0, 0, 0.04)',
+                                                                zIndex: 999,
+                                                                padding: '5px',
+                                                                display: 'flex',
+                                                                flexDirection: 'column',
+                                                                gap: '3px'
+                                                            }}>
+                                                                {PLAN_OPTIONS.map(opt => {
+                                                                    const isSelected = editUserForm.plan === opt.id;
+                                                                    return (
+                                                                        <div
+                                                                            key={opt.id}
+                                                                            onClick={() => {
+                                                                                let pr = 499;
+                                                                                if (opt.id === 'growth') pr = 799;
+                                                                                if (opt.id === 'pro') pr = 999;
+                                                                                if (opt.id === 'free_trial') pr = 0;
+                                                                                if (opt.id === 'custom') {
+                                                                                    pr = 499 + (editUserForm.customAddons || []).reduce((acc, k) => {
+                                                                                        const ad = CUSTOM_ADDONS.find(a => a.id === k);
+                                                                                        return acc + (ad?.price || 0);
+                                                                                    }, 0);
+                                                                                }
+                                                                                setEditUserForm(prev => ({
+                                                                                    ...prev,
+                                                                                    plan: opt.id,
+                                                                                    customPrice: pr,
+                                                                                    trialFeatureMode: prev.trialFeatureMode || 'all'
+                                                                                }));
+                                                                                setPlanDropdownOpen(false);
+                                                                            }}
+                                                                            style={{
+                                                                                padding: '7px 10px',
+                                                                                borderRadius: '8px',
+                                                                                background: isSelected ? opt.bgColor : 'transparent',
+                                                                                border: `1px solid ${isSelected ? opt.accentColor + '35' : 'transparent'}`,
+                                                                                cursor: 'pointer',
+                                                                                display: 'flex',
+                                                                                alignItems: 'center',
+                                                                                justifyContent: 'space-between',
+                                                                                transition: 'all 0.15s'
+                                                                            }}
+                                                                            onMouseEnter={(e) => {
+                                                                                if (!isSelected) e.currentTarget.style.background = '#f8fafc';
+                                                                            }}
+                                                                            onMouseLeave={(e) => {
+                                                                                if (!isSelected) e.currentTarget.style.background = 'transparent';
+                                                                            }}
+                                                                        >
+                                                                            <div style={{ minWidth: 0, flex: 1, paddingRight: 6 }}>
+                                                                                <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                                                                                    <span style={{ fontWeight: 700, fontSize: '12.5px', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                                                                                        {opt.name}
+                                                                                    </span>
+                                                                                    <span style={{
+                                                                                        fontSize: '10.5px',
+                                                                                        fontWeight: 750,
+                                                                                        color: opt.accentColor,
+                                                                                        whiteSpace: 'nowrap'
+                                                                                    }}>
+                                                                                        {opt.price}
+                                                                                    </span>
+                                                                                </div>
+                                                                                <div style={{ fontSize: '10.5px', color: '#64748b', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                                                    {opt.desc}
+                                                                                </div>
+                                                                            </div>
+
+                                                                            {isSelected && (
+                                                                                <div style={{
+                                                                                    width: 18,
+                                                                                    height: 18,
+                                                                                    borderRadius: '50%',
+                                                                                    background: opt.accentColor,
+                                                                                    color: '#ffffff',
+                                                                                    display: 'flex',
+                                                                                    alignItems: 'center',
+                                                                                    justifyContent: 'center',
+                                                                                    flexShrink: 0
+                                                                                }}>
+                                                                                    <Check size={11} strokeWidth={3} />
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        </>
+                                                    )}
+                                                </div>
+                                            );
+                                        })()}
+
+                                        {/* Custom Add-ons 2-Column Grid (Perfect Responsive Fit, No Cut-Off) */}
+                                        {editUserForm.plan === 'custom' && (
+                                            <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '14px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                                                    <div style={{ fontSize: '12px', fontWeight: 750, color: '#1e293b' }}>
+                                                        Custom Add-ons Builder
+                                                    </div>
+                                                    <span style={{ fontSize: '11px', color: '#64748b' }}>
+                                                        Base Starter Included (₹499/mo)
+                                                    </span>
+                                                </div>
+                                                <div style={{
+                                                    display: 'grid',
+                                                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                                                    gap: 8,
+                                                    width: '100%',
+                                                    boxSizing: 'border-box'
+                                                }}>
+                                                    {CUSTOM_ADDONS.map(addon => {
+                                                        const isChecked = (editUserForm.customAddons || []).includes(addon.id);
+                                                        return (
+                                                            <label
+                                                                key={addon.id}
+                                                                style={{
+                                                                    display: 'flex',
+                                                                    alignItems: 'center',
+                                                                    gap: 7,
+                                                                    padding: '7px 9px',
+                                                                    borderRadius: '8px',
+                                                                    border: `1px solid ${isChecked ? '#93c5fd' : '#e2e8f0'}`,
+                                                                    background: isChecked ? '#eff6ff' : '#ffffff',
+                                                                    fontSize: '11.5px',
+                                                                    color: '#1e293b',
+                                                                    cursor: 'pointer',
+                                                                    transition: '0.15s',
+                                                                    minWidth: 0,
+                                                                    boxSizing: 'border-box',
+                                                                    width: '100%',
+                                                                    overflow: 'hidden'
+                                                                }}
+                                                            >
+                                                                <input
+                                                                    type="checkbox"
+                                                                    checked={isChecked}
+                                                                    style={{ flexShrink: 0, margin: 0 }}
+                                                                    onChange={(e) => {
+                                                                        const prevList = editUserForm.customAddons || [];
+                                                                        const nextList = e.target.checked
+                                                                            ? [...prevList, addon.id]
+                                                                            : prevList.filter(k => k !== addon.id);
+                                                                        const newPrice = 499 + nextList.reduce((acc, k) => {
+                                                                            const ad = CUSTOM_ADDONS.find(a => a.id === k);
+                                                                            return acc + (ad?.price || 0);
+                                                                        }, 0);
+                                                                        setEditUserForm(prev => ({
+                                                                            ...prev,
+                                                                            customAddons: nextList,
+                                                                            customPrice: newPrice
+                                                                        }));
+                                                                    }}
+                                                                />
+                                                                <span style={{ fontWeight: 600, flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                                    {addon.name}
+                                                                </span>
+                                                                <span style={{ color: '#2563eb', fontWeight: 750, fontSize: '11px', flexShrink: 0, marginLeft: 'auto' }}>
+                                                                    +₹{addon.price}
+                                                                </span>
+                                                            </label>
+                                                        );
+                                                    })}
+                                                </div>
+                                                <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid #e2e8f0', fontSize: '12px', fontWeight: 800, color: '#0f172a', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                    <span style={{ color: '#64748b', fontSize: '11.5px' }}>Monthly Total</span>
+                                                    <span style={{ color: '#047857', fontSize: '13px' }}>₹{editUserForm.customPrice}/month</span>
+                                                </div>
                                             </div>
                                         )}
-                                    </div>
-                                )}
 
-                                {/* Customer Order Verification Toggle (SMS OTP / Google Login) */}
-                                <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                                    <div style={{ flex: 1 }}>
-                                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                            <ShieldCheck size={14} color="#ea580c" /> Customer Order Verification
-                                            <span style={{ fontSize: '10px', padding: '2px 6px', borderRadius: '4px', background: editUserForm.enableCustomerOtp ? '#ecfdf5' : '#fef2f2', color: editUserForm.enableCustomerOtp ? '#059669' : '#dc2626', fontWeight: 700 }}>
-                                                {editUserForm.enableCustomerOtp ? 'SMS OTP & GOOGLE ACTIVE' : 'GUEST ORDERS ALLOWED'}
-                                            </span>
-                                        </div>
-                                        <div style={{ fontSize: '11px', color: '#64748b', marginTop: 2, lineHeight: 1.4 }}>
-                                            Require SMS OTP or Google sign-in. Turn OFF to allow instant guest orders without OTP (useful if SMS gateway is experiencing downtime).
-                                        </div>
-                                    </div>
-                                    <label style={{ position: 'relative', display: 'inline-block', width: 38, height: 22, flexShrink: 0, cursor: 'pointer' }}>
-                                        <input
-                                            type="checkbox"
-                                            checked={Boolean(editUserForm.enableCustomerOtp)}
-                                            onChange={(e) => setEditUserForm({ ...editUserForm, enableCustomerOtp: e.target.checked })}
-                                            style={{ opacity: 0, width: 0, height: 0, margin: 0 }}
-                                        />
-                                        <span style={{
-                                            position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-                                            background: editUserForm.enableCustomerOtp ? '#10b981' : '#cbd5e1',
-                                            borderRadius: 22, transition: '0.3s'
-                                        }}>
-                                            <span style={{
-                                                position: 'absolute', content: '""', height: 16, width: 16,
-                                                left: editUserForm.enableCustomerOtp ? 19 : 3,
-                                                bottom: 3, background: 'white', borderRadius: '50%', transition: '0.3s'
-                                            }} />
-                                        </span>
-                                    </label>
-                                </div>
+                                        {/* Free Trial Module Picker */}
+                                        {editUserForm.plan === 'free_trial' && (
+                                            <div style={{ background: '#f8fafc', padding: '14px', borderRadius: '14px', border: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }}>
+                                                <div style={{ fontSize: '12px', fontWeight: 750, color: '#1e293b', marginBottom: 8 }}>
+                                                    14-Day Free Trial Feature Access
+                                                </div>
+                                                <div style={{ display: 'flex', gap: 14, marginBottom: 10 }}>
+                                                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '12px', fontWeight: 600, color: '#334155', cursor: 'pointer' }}>
+                                                        <input
+                                                            type="radio"
+                                                            name="editTrialFeatureMode"
+                                                            value="all"
+                                                            checked={editUserForm.trialFeatureMode !== 'custom'}
+                                                            onChange={() => setEditUserForm(prev => ({ ...prev, trialFeatureMode: 'all', customAddons: [] }))}
+                                                        />
+                                                        Full Access (All 16 Modules)
+                                                    </label>
+                                                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '12px', fontWeight: 600, color: '#334155', cursor: 'pointer' }}>
+                                                        <input
+                                                            type="radio"
+                                                            name="editTrialFeatureMode"
+                                                            value="custom"
+                                                            checked={editUserForm.trialFeatureMode === 'custom'}
+                                                            onChange={() => setEditUserForm(prev => ({ ...prev, trialFeatureMode: 'custom' }))}
+                                                        />
+                                                        Custom Features
+                                                    </label>
+                                                </div>
+                                                {editUserForm.trialFeatureMode === 'custom' && (
+                                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, paddingTop: 8, borderTop: '1px solid #e2e8f0', width: '100%', boxSizing: 'border-box' }}>
+                                                        {CUSTOM_ADDONS.map(addon => {
+                                                            const isChecked = (editUserForm.customAddons || []).includes(addon.id);
+                                                            return (
+                                                                <label key={addon.id} style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '7px 9px', borderRadius: '8px', border: '1px solid #e2e8f0', background: isChecked ? '#eff6ff' : '#ffffff', fontSize: '11.5px', color: '#1e293b', cursor: 'pointer', minWidth: 0, boxSizing: 'border-box', width: '100%', overflow: 'hidden' }}>
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        checked={isChecked}
+                                                                        style={{ flexShrink: 0, margin: 0 }}
+                                                                        onChange={(e) => {
+                                                                            const prevList = editUserForm.customAddons || [];
+                                                                            const nextList = e.target.checked
+                                                                                ? [...prevList, addon.id]
+                                                                                : prevList.filter(k => k !== addon.id);
+                                                                            setEditUserForm(prev => ({ ...prev, customAddons: nextList }));
+                                                                        }}
+                                                                    />
+                                                                    <span style={{ fontWeight: 600, flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{addon.name}</span>
+                                                                </label>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
 
-                                {/* Password Section */}
-                                <div style={{ background: '#f8fafc', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0', marginTop: 4 }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                                        <label style={{ fontSize: '12px', fontWeight: 700, color: '#1e293b', display: 'flex', alignItems: 'center', gap: 6 }}>
-                                            <Lock size={14} color="#4f46e5" /> Change Password
-                                        </label>
-                                        <button
-                                            type="button"
-                                            onClick={handleGeneratePassword}
-                                            style={{
-                                                background: '#eef2ff',
-                                                border: '1px solid #c7d2fe',
-                                                color: '#4f46e5',
-                                                borderRadius: '6px',
-                                                padding: '3px 8px',
-                                                fontSize: '11px',
-                                                fontWeight: 600,
-                                                cursor: 'pointer'
-                                            }}
-                                        >
-                                            ⚡ Generate
-                                        </button>
-                                    </div>
-                                    <div style={{ position: 'relative' }}>
-                                        <input
-                                            type={showEditPassword ? 'text' : 'password'}
-                                            value={editUserForm.password}
-                                            onChange={(e) => setEditUserForm({ ...editUserForm, password: e.target.value })}
-                                            placeholder="Enter new password (leave empty to keep current)"
-                                            style={{ width: '100%', padding: '8px 36px 8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }}
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowEditPassword(!showEditPassword)}
-                                            style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b' }}
-                                        >
-                                            {showEditPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                                        </button>
-                                    </div>
-
-                                    {editUserForm.password && (
-                                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, fontSize: '11.5px', color: '#475569', cursor: 'pointer' }}>
-                                            <input
-                                                type="checkbox"
-                                                checked={editUserForm.sendEmailNotification}
-                                                onChange={(e) => setEditUserForm({ ...editUserForm, sendEmailNotification: e.target.checked })}
-                                            />
-                                            Email these new credentials to {editUserForm.email}
-                                        </label>
-                                    )}
-                                </div>
-
-                                {/* Quick Reset Mail Action inside Modal */}
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#faf5ff', border: '1px dashed #c084fc', padding: '10px 12px', borderRadius: '8px' }}>
-                                    <div>
-                                        <span style={{ fontSize: '12px', fontWeight: 600, color: '#6b21a8', display: 'block' }}>
-                                            Need to send a reset link?
-                                        </span>
-                                        <span style={{ fontSize: '11px', color: '#9333ea' }}>
-                                            Sends a secure temporary password to user's Gmail
-                                        </span>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            setShowEditUserModal(false);
-                                            handleSendResetPasswordEmail(editingUserTenant);
-                                        }}
-                                        style={{
-                                            background: '#9333ea',
-                                            color: '#ffffff',
-                                            border: 'none',
-                                            borderRadius: '6px',
-                                            padding: '6px 12px',
-                                            fontSize: '11px',
-                                            fontWeight: 600,
-                                            cursor: 'pointer',
+                                        {/* Customer Order Verification Toggle Card */}
+                                        <div style={{
+                                            background: '#f8fafc',
+                                            padding: '14px 16px',
+                                            borderRadius: '14px',
+                                            border: '1px solid #e2e8f0',
                                             display: 'flex',
                                             alignItems: 'center',
-                                            gap: 4
-                                        }}
-                                    >
-                                        <Mail size={12} /> Send Mail Now
-                                    </button>
-                                </div>
+                                            justifyContent: 'space-between',
+                                            gap: 14
+                                        }}>
+                                            <div style={{ flex: 1 }}>
+                                                <div style={{ fontSize: '12.5px', fontWeight: 750, color: '#1e293b', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                                    <span style={{
+                                                        fontSize: '10.5px',
+                                                        padding: '2px 8px',
+                                                        borderRadius: '100px',
+                                                        background: editUserForm.enableCustomerOtp ? '#ecfdf5' : '#fef2f2',
+                                                        color: editUserForm.enableCustomerOtp ? '#059669' : '#dc2626',
+                                                        fontWeight: 700,
+                                                        border: `1px solid ${editUserForm.enableCustomerOtp ? '#a7f3d0' : '#fecaca'}`
+                                                    }}>
+                                                        {editUserForm.enableCustomerOtp ? 'SMS OTP & GOOGLE ACTIVE' : 'GUEST ORDERS ALLOWED'}
+                                                    </span>
+                                                </div>
+
+                                            </div>
+                                            <label style={{ position: 'relative', display: 'inline-block', width: 42, height: 24, flexShrink: 0, cursor: 'pointer' }}>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={Boolean(editUserForm.enableCustomerOtp)}
+                                                    onChange={(e) => setEditUserForm({ ...editUserForm, enableCustomerOtp: e.target.checked })}
+                                                    style={{ opacity: 0, width: 0, height: 0, margin: 0 }}
+                                                />
+                                                <span style={{
+                                                    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+                                                    background: editUserForm.enableCustomerOtp ? '#10b981' : '#cbd5e1',
+                                                    borderRadius: 24, transition: '0.25s'
+                                                }}>
+                                                    <span style={{
+                                                        position: 'absolute', content: '""', height: 18, width: 18,
+                                                        left: editUserForm.enableCustomerOtp ? 21 : 3,
+                                                        bottom: 3, background: 'white', borderRadius: '50%', transition: '0.25s',
+                                                        boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+                                                    }} />
+                                                </span>
+                                            </label>
+                                        </div>
+                                    </div>
+                                )}
                             </div>
 
-                            <div className={styles.modalActions} style={{ marginTop: 16 }}>
-                                <button type="button" onClick={() => setShowEditUserModal(false)} className={styles.cancelBtn}>
-                                    Cancel
-                                </button>
-                                <button type="submit" disabled={isSavingUser} className={styles.saveBtn}>
+                            {/* Modal Footer Actions */}
+                            <div style={{
+                                marginTop: 20,
+                                paddingTop: 16,
+                                borderTop: '1px solid #f1f5f9',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'flex-end',
+                                gap: 10
+                            }}>
+
+                                <button
+                                    type="submit"
+                                    disabled={isSavingUser}
+                                    className={styles.saveBtn}
+                                    style={{ padding: '9px 22px', borderRadius: '10px', fontSize: '12.5px', fontWeight: 750 }}
+                                >
                                     {isSavingUser ? 'Saving Changes...' : 'Save & Update Details'}
                                 </button>
                             </div>

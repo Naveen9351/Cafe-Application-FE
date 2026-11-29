@@ -20,14 +20,14 @@
 .container {
   width: 100vw;
   height: 100vh;
-  min-height: 640px;
+  position: fixed;
+  inset: 0;
   background-color: #031410;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
   box-sizing: border-box;
 }
 
@@ -65,7 +65,7 @@
   z-index: 1;
 }
 
-/* ── MAIN GRID: PERFECT RECTANGULAR ALIGNMENT (MATCHING TOP & BOTTOM EDGES) ── */
+/* ── MAIN GRID: PERFECT RECTANGULAR ALIGNMENT ── */
 .mainGrid {
   position: relative;
   z-index: 5;
@@ -75,18 +75,18 @@
   padding: 0 56px;
   display: grid;
   grid-template-columns: 1.15fr 0.95fr;
-  align-items: stretch; /* Both columns stretch to the exact same top and bottom height */
+  align-items: center; /* Centered layout prevents left column from stretching/jumping when right card height changes */
   justify-content: space-between;
   gap: 56px;
   box-sizing: border-box;
 }
 
-/* ── LEFT HERO: TOP HEADLINE & BOTTOM CARDS (FLUSH WITH RECTANGLE BOUNDS) ── */
+/* ── LEFT HERO: TOP HEADLINE & BOTTOM CARDS ── */
 .heroCol {
   display: flex;
   flex-direction: column;
-  justify-content: space-between; /* Top text at top edge, feature cards at bottom edge */
-  height: 100%;
+  justify-content: center;
+  gap: 36px; /* Stable vertical spacing - completely isolated from card changes */
   color: #FFFFFF;
   box-sizing: border-box;
   padding: 0;
@@ -175,12 +175,11 @@
   letter-spacing: -0.01em;
 }
 
-/* ── RIGHT COLUMN: AUTHENTICATION CARD (MATCHING TOP & BOTTOM BOUNDS) ── */
+/* ── RIGHT COLUMN: AUTHENTICATION CARD ── */
 .cardCol {
   display: flex;
   justify-content: flex-end;
-  align-items: stretch;
-  height: 100%;
+  align-items: center;
 }
 
 .authCard {
@@ -188,12 +187,11 @@
   max-width: 430px;
   background: #FFFFFF;
   border-radius: 32px;
-  padding: 36px 36px 32px;
+  padding: 34px 34px 28px;
   box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.6), 0 0 1px 1px rgba(255, 255, 255, 0.4);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
 }
 
 /* Card Header */
@@ -429,6 +427,92 @@
 .submitBtn:disabled {
   opacity: 0.75;
   cursor: not-allowed;
+}
+
+.fullWidthSubmitBtn {
+  width: 100%;
+  height: 50px;
+  background: #063D32;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(6, 61, 50, 0.22);
+  transition: all 180ms ease;
+  box-sizing: border-box;
+}
+
+.fullWidthSubmitBtn:hover:not(:disabled) {
+  background: #032C25;
+  box-shadow: 0 6px 16px rgba(3, 44, 37, 0.32);
+  transform: translateY(-1px);
+}
+
+.fullWidthSubmitBtn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.backToSignInBtn {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #64748B;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  font-family: inherit;
+  transition: color 150ms ease;
+  width: 100%;
+}
+
+.backToSignInBtn:hover {
+  color: #063D32;
+}
+
+.forgotSuccessBox {
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  border-radius: 16px;
+  padding: 20px 18px;
+  text-align: center;
+  margin-bottom: 16px;
+}
+
+.forgotSuccessTitle {
+  font-size: 16px;
+  font-weight: 800;
+  color: #047857;
+  margin: 8px 0 6px 0;
+}
+
+.forgotSuccessDesc {
+  font-size: 13.5px;
+  color: #374151;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.forgotSuccessBadge {
+  display: inline-block;
+  background: #DCFCE7;
+  color: #166534;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  word-break: break-all;
+  margin-top: 4px;
 }
 
 /* "or" text badge between buttons */

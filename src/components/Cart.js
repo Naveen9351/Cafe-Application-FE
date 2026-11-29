@@ -56,6 +56,16 @@ export default function Cart() {
   const [tableNumber, setTableNumber] = useState(localStorage.getItem("tableNumber") || "");
   const [tenantInfo, setTenantInfo] = useState({ name: "Cafe" });
   const [isPlacing, setIsPlacing] = useState(false);
+
+  // Check if tenant's subscription/services are paused
+  const isServicePaused = useMemo(() => {
+    if (!tenantInfo || !tenantInfo.subscription) return false;
+    const sub = tenantInfo.subscription;
+    const isSubActive = sub.isActive !== false;
+    const isExpired = sub.endDate && new Date() > new Date(sub.endDate);
+    const isSuspended = tenantInfo.status === 'inactive' || tenantInfo.status === 'suspended';
+    return !isSubActive || isExpired || isSuspended;
+  }, [tenantInfo]);
   const [isVerificationOpen, setIsVerificationOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('UPI'); // 'UPI' or 'Cash'
   const [isUpiModalOpen, setIsUpiModalOpen] = useState(false);
@@ -145,6 +155,11 @@ export default function Cart() {
   }, [searchParams]);
 
   const executeOrderPlacement = async (activeCustomer = customer, chosenMethod = paymentMethod) => {
+    if (isServicePaused) {
+      toast.error("⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
+      return;
+    }
+
     const isVerificationRequired = tenantInfo?.settings?.enableCustomerOtp !== false;
     // 1. Validate Customer Verification if required
     if (isVerificationRequired && !activeCustomer?.verified) {
@@ -235,6 +250,11 @@ export default function Cart() {
   };
 
   const executeRazorpayCheckout = async (activeCustomer = customer) => {
+    if (isServicePaused) {
+      toast.error("⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
+      return;
+    }
+
     if (items.length === 0) {
       toast.error("Your cart is empty");
       return;
@@ -406,6 +426,10 @@ export default function Cart() {
 
   // Execute Direct UPI Order (Zomato/Swiggy Direct to Cafe Bank Account)
   const executeDirectUpiOrder = async (activeCustomer = customer) => {
+    if (isServicePaused) {
+      toast.error("⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
+      return;
+    }
     setIsPlacing(true);
     const toastId = toast.loading("Confirming your order with kitchen...");
     try {
@@ -589,6 +613,30 @@ export default function Cart() {
 
         {/* Cart Content Body */}
         <div style={{ padding: '16px 18px 0 18px', display: 'flex', flexDirection: 'column', gap: '16px', flex: 1 }}>
+
+        {/* Ordering Service Paused Warning Banner */}
+        {isServicePaused && (
+          <div style={{
+            padding: '1.25rem 1rem',
+            borderRadius: '16px',
+            backgroundColor: isDarkMode ? '#201610' : '#fff7ed',
+            border: `1.5px solid ${isDarkMode ? '#ea580c' : '#fdba74'}`,
+            textAlign: 'center',
+            boxShadow: '0 8px 24px rgba(234, 88, 12, 0.12)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '0.4rem'
+          }}>
+            <div style={{ fontSize: '1.6rem' }}>⚠️</div>
+            <div style={{ fontSize: '0.98rem', fontWeight: 800, color: isDarkMode ? '#fed7aa' : '#9a3412' }}>
+              Ordering Service Paused
+            </div>
+            <div style={{ fontSize: '0.84rem', color: isDarkMode ? '#fdba74' : '#c2410c', fontWeight: 500, lineHeight: 1.45 }}>
+              QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.
+            </div>
+          </div>
+        )}
 
         <AnimatePresence
           mode="wait"
@@ -1048,19 +1096,24 @@ export default function Cart() {
 
                 {/* Action Button: Dynamic based on chosen Payment Method */}
                 <motion.button
-                  whileHover={!isPlacing ? { scale: 1.02 } : {}}
-                  whileTap={!isPlacing ? { scale: 0.96 } : {}}
-                  disabled={isPlacing}
+                  whileHover={!isPlacing && !isServicePaused ? { scale: 1.02 } : {}}
+                  whileTap={!isPlacing && !isServicePaused ? { scale: 0.96 } : {}}
+                  disabled={isPlacing || isServicePaused}
                   onClick={handlePlaceOrder}
                   className={styles.checkoutBtn}
                   style={{
-                    background: paymentMethod === 'UPI'
-                      ? `linear-gradient(135deg, ${theme.accent}, #c2410c)`
-                      : `linear-gradient(135deg, #16a34a, #15803d)`,
-                    boxShadow: paymentMethod === 'UPI'
-                      ? `0 4px 18px ${theme.accentGlow}`
-                      : `0 4px 18px rgba(22, 163, 74, 0.35)`,
-                    cursor: isPlacing ? 'not-allowed' : 'pointer',
+                    background: isServicePaused
+                      ? '#94a3b8'
+                      : (paymentMethod === 'UPI'
+                        ? `linear-gradient(135deg, ${theme.accent}, #c2410c)`
+                        : `linear-gradient(135deg, #16a34a, #15803d)`),
+                    boxShadow: isServicePaused
+                      ? 'none'
+                      : (paymentMethod === 'UPI'
+                        ? `0 4px 18px ${theme.accentGlow}`
+                        : `0 4px 18px rgba(22, 163, 74, 0.35)`),
+                    cursor: (isPlacing || isServicePaused) ? 'not-allowed' : 'pointer',
+                    opacity: isServicePaused ? 0.7 : 1,
                     marginTop: '1.25rem',
                     display: 'flex',
                     alignItems: 'center',
@@ -1072,9 +1125,11 @@ export default function Cart() {
                   <span>
                     {isPlacing
                       ? "Placing Your Order..."
-                      : paymentMethod === 'UPI'
-                        ? `Pay via UPI • ₹${Math.round(total)}`
-                        : `Place Order (Cash) • ₹${Math.round(total)}`}
+                      : isServicePaused
+                        ? "Ordering Temporarily Paused"
+                        : paymentMethod === 'UPI'
+                          ? `Pay via UPI • ₹${Math.round(total)}`
+                          : `Place Order (Cash) • ₹${Math.round(total)}`}
                   </span>
                 </motion.button>
               </div>
