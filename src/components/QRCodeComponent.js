@@ -158,7 +158,7 @@ const QRCodeComponent = ({ orders = [], initialTables = [], tenantInfo = null })
   // Target Host Configuration for QR Codes (Defaults to current local origin or saved host)
   const defaultHost = (typeof window !== 'undefined' && window.location.origin)
     ? window.location.origin
-    : 'https://cafe-application-fe.vercel.app';
+    : 'https://billing.dineviq.com';
   const [qrBaseUrl, setQrBaseUrl] = useState(() => {
     const saved = localStorage.getItem('serivq_qr_base_url');
     if (saved) return saved;
