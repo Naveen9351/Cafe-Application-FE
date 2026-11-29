@@ -21,6 +21,38 @@ const getCookieDomain = () => {
   return '';
 };
 
+// Airtight cookie obliteration across all domains, subdomains, paths, and SameSite policies
+const obliterateCookie = (name) => {
+  if (typeof document === 'undefined') return;
+  const host = window.location.hostname.toLowerCase();
+  const domainParts = host.split('.');
+
+  // Collect all domain variations: empty (host-only), host, .host, parent domains, .dineviq.com, etc.
+  const domains = ['', host, `.${host}`];
+  for (let i = 0; i < domainParts.length - 1; i++) {
+    const parent = domainParts.slice(i).join('.');
+    if (parent && !domains.includes(parent)) domains.push(parent);
+    if (parent && !domains.includes(`.${parent}`)) domains.push(`.${parent}`);
+  }
+  domains.push('.dineviq.com', 'dineviq.com', '.dev-dineviq.com', 'dev-dineviq.com');
+
+  const paths = ['/', window.location.pathname, ''];
+  const sameSites = ['Lax', 'Strict', 'None'];
+
+  domains.forEach((d) => {
+    paths.forEach((p) => {
+      const dAttr = d ? `; domain=${d}` : '';
+      const pAttr = p ? `; path=${p}` : '; path=/';
+
+      sameSites.forEach((s) => {
+        const secureStr = s === 'None' || window.location.protocol === 'https:' ? '; Secure' : '';
+        document.cookie = `${name}=;${dAttr}${pAttr}; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=${s}${secureStr}`;
+      });
+      document.cookie = `${name}=;${dAttr}${pAttr}; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+    });
+  });
+};
+
 export const setSharedAuth = (token, user) => {
   if (!token) return;
   try {
@@ -115,30 +147,39 @@ export const clearSharedAuth = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     localStorage.removeItem('token_exp');
+    localStorage.removeItem('serviq_auth_token');
+    localStorage.removeItem('adminToken');
+    
+    // Preserve any flash message for login redirect
+    const flashMsg = sessionStorage.getItem('logout_message');
+    const flashReason = sessionStorage.getItem('logout_reason');
     sessionStorage.clear();
-  } catch (err) {}
+    if (flashMsg) sessionStorage.setItem('logout_message', flashMsg);
+    if (flashReason) sessionStorage.setItem('logout_reason', flashReason);
+  } catch (err) {
+    console.error('[authStorage] Error clearing storage:', err);
+  }
 
   if (typeof document !== 'undefined') {
-    const expired = 'expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax';
-    const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+    // 1. Specifically obliterate our auth cookies across all domain & path permutations
+    obliterateCookie('dineviq_token');
+    obliterateCookie('dineviq_user');
+    obliterateCookie('token');
+    obliterateCookie('user');
 
-    // 1. Clear for .dineviq.com (with leading dot)
-    document.cookie = `dineviq_token=; domain=.dineviq.com; ${expired}${secure}`;
-    document.cookie = `dineviq_user=; domain=.dineviq.com; ${expired}${secure}`;
-
-    // 2. Clear for dineviq.com (without leading dot)
-    document.cookie = `dineviq_token=; domain=dineviq.com; ${expired}${secure}`;
-    document.cookie = `dineviq_user=; domain=dineviq.com; ${expired}${secure}`;
-
-    // 3. Clear for .dev-dineviq.com and dev-dineviq.com
-    document.cookie = `dineviq_token=; domain=.dev-dineviq.com; ${expired}${secure}`;
-    document.cookie = `dineviq_user=; domain=.dev-dineviq.com; ${expired}${secure}`;
-    document.cookie = `dineviq_token=; domain=dev-dineviq.com; ${expired}${secure}`;
-    document.cookie = `dineviq_user=; domain=dev-dineviq.com; ${expired}${secure}`;
-
-    // 4. Clear for current host specifically
-    document.cookie = `dineviq_token=; ${expired}${secure}`;
-    document.cookie = `dineviq_user=; ${expired}${secure}`;
+    // 2. Also dynamically scan all cookies in document.cookie and obliterate any matching auth keys
+    try {
+      if (document.cookie) {
+        const cookies = document.cookie.split(';');
+        for (const cookie of cookies) {
+          const rawKey = cookie.trim().split('=')[0]?.trim();
+          if (rawKey && (rawKey.includes('token') || rawKey.includes('user') || rawKey.includes('dineviq'))) {
+            obliterateCookie(rawKey);
+          }
+        }
+      }
+    } catch (_) {}
   }
 };
+
 

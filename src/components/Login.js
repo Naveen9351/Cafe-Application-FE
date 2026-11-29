@@ -6,6 +6,8 @@ import {
   Lock,
   Mail,
   ArrowRight,
+  ArrowLeft,
+  CheckCircle2,
   Eye,
   EyeOff,
   AlertCircle,
@@ -15,6 +17,8 @@ import {
   Crown
 } from "lucide-react";
 import toast from "react-hot-toast";
+import axios from "axios";
+import API_URL from "../config/api";
 import { buildAuthCallbackUrl, isBillingOrAdminSubdomain } from "../utils/subdomain";
 
 const GoogleIcon = () => (
@@ -38,6 +42,9 @@ const GoogleIcon = () => (
   </svg>
 );
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_REGEX = /^[6-9]\d{9}$/;
+
 const Login = () => {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -49,6 +56,29 @@ const Login = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  // Forgot Password Flow State
+  const [isForgotMode, setIsForgotMode] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotSuccess, setForgotSuccess] = useState(false);
+  const [forgotError, setForgotError] = useState("");
+  const [forgotFieldError, setForgotFieldError] = useState("");
+
+  // Handle Flash notifications after logout / session expiry redirect
+  useEffect(() => {
+    try {
+      const flashReason = sessionStorage.getItem("logout_reason");
+      const flashMsg = sessionStorage.getItem("logout_message");
+      if (flashReason) {
+        sessionStorage.removeItem("logout_reason");
+        toast.error(flashReason, { id: "session-expired" });
+      } else if (flashMsg) {
+        sessionStorage.removeItem("logout_message");
+        toast.success(flashMsg);
+      }
+    } catch (_) {}
+  }, []);
 
   // Load Google SDK if client ID is configured
   useEffect(() => {
@@ -65,9 +95,25 @@ const Login = () => {
 
   const validateForm = () => {
     const errors = {};
-    if (!identifier.trim()) {
-      errors.identifier = "Please enter your email or mobile number";
+    const val = identifier.trim();
+
+    if (!val) {
+      errors.identifier = "Please enter your email or phone number";
+    } else {
+      const isEmail = EMAIL_REGEX.test(val);
+      const isPhone = /^[0-9]{10}$/.test(val);
+
+      if (!isEmail && !isPhone) {
+        if (val.includes("@")) {
+          errors.identifier = "Please enter a valid email address (e.g. name@domain.com)";
+        } else if (/^\d+$/.test(val)) {
+          errors.identifier = "Please enter a valid 10-digit phone number";
+        } else {
+          errors.identifier = "Please enter a valid email address (e.g. name@domain.com)";
+        }
+      }
     }
+
     if (!password) {
       errors.password = "Password is required";
     }
@@ -94,24 +140,53 @@ const Login = () => {
   };
 
   const handleForgotPassword = () => {
-    toast(
-      "To reset your password, please contact your Restaurant Super Admin or email support@dineviq.com",
-      {
-        icon: "🔒",
-        duration: 5000
-      }
-    );
+    setIsForgotMode(true);
+    setGeneralError("");
+    setFieldErrors({});
+    setForgotError("");
+    setForgotFieldError("");
+    setForgotSuccess(false);
+    if (identifier.trim().includes("@")) {
+      setForgotEmail(identifier.trim());
+    }
+  };
+
+  const handleForgotSubmit = async (e) => {
+    e.preventDefault();
+    setForgotError("");
+    setForgotFieldError("");
+
+    const emailVal = forgotEmail.trim();
+    if (!emailVal) {
+      setForgotFieldError("Please enter your registered email address");
+      return;
+    }
+
+    if (!EMAIL_REGEX.test(emailVal)) {
+      setForgotFieldError("Please enter a valid email address (e.g. name@domain.com)");
+      return;
+    }
+
+    setForgotLoading(true);
+    try {
+      const res = await axios.post(`${API_URL}/auth/forgot-password`, {
+        email: emailVal
+      });
+      setForgotSuccess(true);
+      toast.success(res.data?.message || "Password reset link sent to your email!");
+    } catch (err) {
+      const msg =
+        err.response?.data?.error ||
+        err.response?.data?.message ||
+        "Unable to send reset link. Please check your email or contact support.";
+      setForgotError(msg);
+    } finally {
+      setForgotLoading(false);
+    }
   };
 
   const handleLoginSuccess = (user, token) => {
     const targetPath = user.role === "super_admin" ? "/super-admin" : "/admin/dashboard";
-
-    if (typeof window !== "undefined" && isBillingOrAdminSubdomain()) {
-      const storedToken = token || localStorage.getItem("token");
-      window.location.href = buildAuthCallbackUrl(storedToken, user, targetPath);
-      return;
-    }
-
     navigate(targetPath);
   };
 
@@ -260,7 +335,7 @@ const Login = () => {
         <section className={styles.heroCol}>
           <div className={styles.heroTextGroup}>
             <h1 className={styles.heroHeadline}>
-              Everything you need to run<br />
+              <span className={styles.headlineLine}>Everything you need to run</span>
               <span className={styles.orangeHighlight}>
                 high-volume service
                 <svg
@@ -276,8 +351,8 @@ const Login = () => {
                     strokeLinecap="round"
                   />
                 </svg>
-              </span><br />
-              seamlessly.
+              </span>
+              <span className={styles.headlineLine}>seamlessly.</span>
             </h1>
 
             <p className={styles.supportingText}>
@@ -316,141 +391,253 @@ const Login = () => {
               </div>
             </Link>
 
-            <h2 className={styles.signInHeading}>Sign In</h2>
-            <p className={styles.welcomeDesc}>
-              Welcome back. Please enter your account details.
-            </p>
+            {isForgotMode ? (
+              <>
+                <h2 className={styles.signInHeading}>Reset Password</h2>
+                <p className={styles.welcomeDesc}>
+                  Enter your registered email address to receive a secure password reset link.
+                </p>
 
-            {/* Error / Approval Notice Banner */}
-            {generalError && (
-              <div
-                className={styles.errorBanner}
-                style={
-                  isPendingApproval
-                    ? { background: "#FEF3C7", borderColor: "#FDE68A", color: "#92400E" }
-                    : {}
-                }
-              >
-                {isPendingApproval ? (
-                  <ShieldAlert size={16} style={{ flexShrink: 0, color: "#B45309" }} />
+                {/* Error Banner */}
+                {forgotError && (
+                  <div className={styles.errorBanner}>
+                    <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                    <span>{forgotError}</span>
+                  </div>
+                )}
+
+                {forgotSuccess ? (
+                  <div className={styles.forgotSuccessBox}>
+                    <CheckCircle2 size={32} color="#059669" style={{ margin: "0 auto 6px" }} />
+                    <h3 className={styles.forgotSuccessTitle}>Reset Link Dispatched</h3>
+                    <p className={styles.forgotSuccessDesc}>
+                      We have sent a secure password reset link to:
+                      <br />
+                      <span className={styles.forgotSuccessBadge}>{forgotEmail}</span>
+                      <br />
+                      <span style={{ fontSize: 12, color: "#64748B", display: "block", marginTop: 8 }}>
+                        Please check your inbox (and spam folder). Click the link to choose a new password. Valid for 1 hour.
+                      </span>
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsForgotMode(false);
+                        setForgotSuccess(false);
+                      }}
+                      className={styles.fullWidthSubmitBtn}
+                      style={{ marginTop: 16 }}
+                    >
+                      <ArrowLeft size={16} />
+                      <span>Return to Sign In</span>
+                    </button>
+                  </div>
                 ) : (
-                  <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                  <form onSubmit={handleForgotSubmit} className={styles.form} noValidate>
+                    <div className={styles.fieldWrapper}>
+                      <label className={styles.inputLabel}>Registered Email Address</label>
+                      <div
+                        className={`${styles.inputGroup} ${
+                          forgotFieldError ? styles.inputError : ""
+                        }`}
+                      >
+                        <Mail className={styles.inputIcon} size={18} />
+                        <input
+                          type="email"
+                          className={styles.textInput}
+                          placeholder="deepak@gmail.com"
+                          value={forgotEmail}
+                          onChange={(e) => {
+                            setForgotEmail(e.target.value);
+                            if (forgotFieldError) setForgotFieldError("");
+                            if (forgotError) setForgotError("");
+                          }}
+                          disabled={forgotLoading}
+                          autoComplete="email"
+                          required
+                        />
+                      </div>
+                      {forgotFieldError && (
+                        <span className={styles.errorText}>
+                          <AlertCircle size={12} /> {forgotFieldError}
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      className={styles.fullWidthSubmitBtn}
+                      disabled={forgotLoading}
+                    >
+                      {forgotLoading ? (
+                        <>
+                          <div className={styles.spinner} />
+                          <span>Dispatching reset link...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Send Password Reset Link</span>
+                          <ArrowRight size={18} />
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={styles.backToSignInBtn}
+                      onClick={() => {
+                        setIsForgotMode(false);
+                        setForgotError("");
+                        setForgotFieldError("");
+                      }}
+                    >
+                      <ArrowLeft size={16} />
+                      <span>Remember your password? Sign In</span>
+                    </button>
+                  </form>
                 )}
-                <span>{generalError}</span>
-              </div>
+              </>
+            ) : (
+              <>
+                <h2 className={styles.signInHeading}>Sign In</h2>
+                <p className={styles.welcomeDesc}>
+                  Welcome back. Please enter your account details.
+                </p>
+
+                {/* Error / Approval Notice Banner */}
+                {generalError && (
+                  <div
+                    className={styles.errorBanner}
+                    style={
+                      isPendingApproval
+                        ? { background: "#FEF3C7", borderColor: "#FDE68A", color: "#92400E" }
+                        : {}
+                    }
+                  >
+                    {isPendingApproval ? (
+                      <ShieldAlert size={16} style={{ flexShrink: 0, color: "#B45309" }} />
+                    ) : (
+                      <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                    )}
+                    <span>{generalError}</span>
+                  </div>
+                )}
+
+                {/* Form */}
+                <form onSubmit={handleSubmit} className={styles.form} noValidate>
+                  {/* Email / Mobile Field */}
+                  <div className={styles.fieldWrapper}>
+                    <label className={styles.inputLabel}>Email or Phone Number</label>
+                    <div
+                      className={`${styles.inputGroup} ${
+                        fieldErrors.identifier ? styles.inputError : ""
+                      }`}
+                    >
+                      <Mail className={styles.inputIcon} size={18} />
+                      <input
+                        type="text"
+                        className={styles.textInput}
+                        placeholder="deepak@gmail.com"
+                        value={identifier}
+                        onChange={handleIdentifierChange}
+                        disabled={loading || googleLoading}
+                        autoComplete="username"
+                        required
+                      />
+                    </div>
+                    {fieldErrors.identifier && (
+                      <span className={styles.errorText}>
+                        <AlertCircle size={12} /> {fieldErrors.identifier}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Password Field with Inline "Forgot Password?" */}
+                  <div className={styles.fieldWrapper}>
+                    <div className={styles.labelRow}>
+                      <label className={styles.inputLabel}>Password</label>
+                      <button
+                        type="button"
+                        onClick={handleForgotPassword}
+                        className={styles.forgotBtn}
+                      >
+                        Forgot Password?
+                      </button>
+                    </div>
+                    <div
+                      className={`${styles.inputGroup} ${
+                        fieldErrors.password ? styles.inputError : ""
+                      }`}
+                    >
+                      <Lock className={styles.inputIcon} size={18} />
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        className={styles.textInput}
+                        placeholder="••••••••••••"
+                        value={password}
+                        onChange={handlePasswordChange}
+                        disabled={loading || googleLoading}
+                        autoComplete="current-password"
+                        required
+                      />
+                      <button
+                        type="button"
+                        className={styles.eyeBtn}
+                        onClick={() => setShowPassword(!showPassword)}
+                        tabIndex="-1"
+                        disabled={loading || googleLoading}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                      >
+                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </div>
+                    {fieldErrors.password && (
+                      <span className={styles.errorText}>
+                        <AlertCircle size={12} /> {fieldErrors.password}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Actions Row: [ Sign in to Terminal → ]   or   [ G ] */}
+                  <div className={styles.submitActionsRow}>
+                    <button
+                      type="submit"
+                      className={styles.submitBtn}
+                      disabled={loading || googleLoading}
+                    >
+                      {loading ? (
+                        <>
+                          <div className={styles.spinner} />
+                          <span>Verifying session...</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Sign in to Terminal</span>
+                          <ArrowRight size={18} />
+                        </>
+                      )}
+                    </button>
+
+                    <span className={styles.orText}>or</span>
+
+                    <button
+                      type="button"
+                      className={styles.googleIconBtn}
+                      onClick={handleGoogleSignIn}
+                      disabled={loading || googleLoading}
+                      title="Sign in with Google"
+                      aria-label="Sign in with Google"
+                    >
+                      {googleLoading ? (
+                        <div className={styles.spinnerDark} />
+                      ) : (
+                        <GoogleIcon />
+                      )}
+                    </button>
+                  </div>
+                </form>
+              </>
             )}
-
-            {/* Form */}
-            <form onSubmit={handleSubmit} className={styles.form} noValidate>
-              {/* Email / Mobile Field */}
-              <div className={styles.fieldWrapper}>
-                <label className={styles.inputLabel}>Email or Phone Number</label>
-                <div
-                  className={`${styles.inputGroup} ${fieldErrors.identifier ? styles.inputError : ""
-                    }`}
-                >
-                  <Mail className={styles.inputIcon} size={18} />
-                  <input
-                    type="text"
-                    className={styles.textInput}
-                    placeholder="deepak@gmail.com"
-                    value={identifier}
-                    onChange={handleIdentifierChange}
-                    disabled={loading || googleLoading}
-                    autoComplete="username"
-                    required
-                  />
-                </div>
-                {fieldErrors.identifier && (
-                  <span className={styles.errorText}>
-                    <AlertCircle size={12} /> {fieldErrors.identifier}
-                  </span>
-                )}
-              </div>
-
-              {/* Password Field with Inline "Forgot Password?" */}
-              <div className={styles.fieldWrapper}>
-                <div className={styles.labelRow}>
-                  <label className={styles.inputLabel}>Password</label>
-                  <button
-                    type="button"
-                    onClick={handleForgotPassword}
-                    className={styles.forgotBtn}
-                  >
-                    Forgot Password?
-                  </button>
-                </div>
-                <div
-                  className={`${styles.inputGroup} ${fieldErrors.password ? styles.inputError : ""
-                    }`}
-                >
-                  <Lock className={styles.inputIcon} size={18} />
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    className={styles.textInput}
-                    placeholder="••••••••••••"
-                    value={password}
-                    onChange={handlePasswordChange}
-                    disabled={loading || googleLoading}
-                    autoComplete="current-password"
-                    required
-                  />
-                  <button
-                    type="button"
-                    className={styles.eyeBtn}
-                    onClick={() => setShowPassword(!showPassword)}
-                    tabIndex="-1"
-                    disabled={loading || googleLoading}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-                {fieldErrors.password && (
-                  <span className={styles.errorText}>
-                    <AlertCircle size={12} /> {fieldErrors.password}
-                  </span>
-                )}
-              </div>
-
-              {/* Actions Row: [ Sign in to Terminal → ]   or   [ G ] */}
-              <div className={styles.submitActionsRow}>
-                <button
-                  type="submit"
-                  className={styles.submitBtn}
-                  disabled={loading || googleLoading}
-                >
-                  {loading ? (
-                    <>
-                      <div className={styles.spinner} />
-                      <span>Verifying session...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Sign in to Terminal</span>
-                      <ArrowRight size={18} />
-                    </>
-                  )}
-                </button>
-
-                <span className={styles.orText}>or</span>
-
-                <button
-                  type="button"
-                  className={styles.googleIconBtn}
-                  onClick={handleGoogleSignIn}
-                  disabled={loading || googleLoading}
-                  title="Sign in with Google"
-                  aria-label="Sign in with Google"
-                >
-                  {googleLoading ? (
-                    <div className={styles.spinnerDark} />
-                  ) : (
-                    <GoogleIcon />
-                  )}
-                </button>
-              </div>
-            </form>
           </div>
         </section>
       </div>

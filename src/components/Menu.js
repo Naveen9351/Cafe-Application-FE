@@ -187,6 +187,7 @@ export default function Menu() {
   const [tenantId, setTenantId] = useState("");
   const [isLoading, setIsLoading] = useState(!hasShownInitialAppLoader);
   const [isFetchingMenu, setIsFetchingMenu] = useState(false);
+  const [servicePausedMessage, setServicePausedMessage] = useState(null);
   const [tenantInfo, setTenantInfo] = useState(() => {
     let name = "DINEVIQ Gourmet Bistro";
     let logo = null;
@@ -644,7 +645,12 @@ export default function Menu() {
       })
       .catch((err) => {
         console.log("Menu fetch error:", err);
-        if (currentTenantId === 'demo-tenant') {
+        if (err.response?.status === 403 || err.response?.data?.isServicePaused) {
+          setServicePausedMessage(err.response?.data?.error || "⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
+          setItems([]);
+          if (setCartItems) setCartItems([]);
+          localStorage.removeItem("cartItems");
+        } else if (currentTenantId === 'demo-tenant') {
           setItems(defaultGourmetItemsFallback);
         } else {
           setItems([]);
@@ -730,6 +736,18 @@ export default function Menu() {
         if (fetchedName) localStorage.setItem('restaurant_name', fetchedName);
         if (res.data.settings?.categories) {
           setCategories(res.data.settings.categories);
+        }
+
+        // Check if tenant's subscription/recharge is deactivated, expired, or suspended
+        const sub = res.data.subscription;
+        const isSubActive = sub && sub.isActive !== false;
+        const isExpired = sub && sub.endDate && new Date() > new Date(sub.endDate);
+        const isSuspended = res.data.status === 'inactive' || res.data.status === 'suspended';
+        if (!isSubActive || isExpired || isSuspended) {
+          setServicePausedMessage("⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
+          setItems([]);
+          if (setCartItems) setCartItems([]);
+          localStorage.removeItem("cartItems");
         }
       }
     } catch (err) {
@@ -1322,6 +1340,146 @@ export default function Menu() {
               cafeInitials={cafeInitials}
               isDarkMode={isDarkMode}
             />
+          ) : servicePausedMessage ? (
+            <div style={{
+              display: 'flex',
+              flexDirection: 'column',
+              minHeight: '85vh',
+              width: '100%',
+              boxSizing: 'border-box'
+            }}>
+              {/* Minimal Clean Top Header (Only Cafe Name + Table + Theme Toggle) */}
+              <div style={{
+                backgroundColor: theme.bgHeader,
+                padding: '0.85rem 1rem',
+                borderBottomLeftRadius: '16px',
+                borderBottomRightRadius: '16px',
+                borderBottom: `1px solid ${theme.border}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                width: '100%',
+                boxSizing: 'border-box'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                  {cafeLogo ? (
+                    <div style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '10px',
+                      overflow: 'hidden',
+                      border: `1.5px solid ${theme.border}`,
+                      backgroundColor: theme.bgInner,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}>
+                      <img src={cafeLogo} alt={cafeName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    </div>
+                  ) : (
+                    <div style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '10px',
+                      background: `linear-gradient(135deg, ${theme.accent}, #b91c1c)`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#ffffff',
+                      fontWeight: '800',
+                      fontSize: '0.85rem',
+                      flexShrink: 0
+                    }}>
+                      {cafeInitials}
+                    </div>
+                  )}
+                  <h2 style={{ fontSize: '1.05rem', fontWeight: 800, color: theme.textMain, margin: 0, lineHeight: 1.2 }}>
+                    {cafeName}
+                  </h2>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <TableBadge tableNumber={tableNumber} isDarkMode={isDarkMode} style={{ padding: '4px 10px', fontSize: '0.82rem' }} />
+                  <button
+                    onClick={() => setIsDarkMode(!isDarkMode)}
+                    style={{
+                      background: isDarkMode ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
+                      border: 'none',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '50%',
+                      padding: 0
+                    }}
+                    title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                  >
+                    {isDarkMode ? <Sun size={16} color="#fbbe21" /> : <Moon size={16} color="#475569" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Dedicated Full Center Warning View (No search bar, no categories, no bottom nav) */}
+              <div style={{
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '3rem 1.25rem',
+                boxSizing: 'border-box'
+              }}>
+                <div style={{
+                  width: '100%',
+                  maxWidth: '380px',
+                  padding: '2.5rem 1.5rem',
+                  borderRadius: '24px',
+                  backgroundColor: isDarkMode ? '#1e1610' : '#fff7ed',
+                  border: `2px solid ${isDarkMode ? '#ea580c' : '#f97316'}`,
+                  textAlign: 'center',
+                  boxShadow: isDarkMode ? '0 16px 40px rgba(0, 0, 0, 0.4)' : '0 16px 40px rgba(234, 88, 12, 0.14)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '1rem'
+                }}>
+                  <div style={{
+                    width: '68px',
+                    height: '68px',
+                    borderRadius: '50%',
+                    backgroundColor: '#f97316',
+                    color: '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '34px',
+                    boxShadow: '0 8px 22px rgba(249, 115, 22, 0.35)'
+                  }}>
+                    ⚠️
+                  </div>
+                  <h3 style={{ fontSize: '1.25rem', fontWeight: 900, color: isDarkMode ? '#ffedd5' : '#7c2d12', margin: 0 }}>
+                    Ordering Service Paused
+                  </h3>
+                  <p style={{ fontSize: '0.96rem', color: isDarkMode ? '#fed7aa' : '#9a3412', fontWeight: 600, lineHeight: 1.5, margin: 0 }}>
+                    {servicePausedMessage}
+                  </p>
+                  <div style={{
+                    marginTop: '0.5rem',
+                    padding: '0.65rem 1.75rem',
+                    borderRadius: '100px',
+                    backgroundColor: isDarkMode ? 'rgba(255,255,255,0.08)' : '#ffedd5',
+                    color: isDarkMode ? '#fed7aa' : '#9a3412',
+                    fontSize: '0.85rem',
+                    fontWeight: 700,
+                    border: `1px solid ${isDarkMode ? 'rgba(255,255,255,0.1)' : '#fed7aa'}`
+                  }}>
+                    Please visit the counter for assistance
+                  </div>
+                </div>
+              </div>
+            </div>
           ) : (
             <>
               {/* STICKY PINNED TOP SECTION (Header + Search + Active Order Banner + Categories) */}
@@ -2387,7 +2545,7 @@ export default function Menu() {
 
         {/* Floating Capsule Cart (Ultra-Premium Gourmet Gradient & Perfectly Horizontally Centered) */}
         <AnimatePresence>
-          {!isLoading && cartTotalItems > 0 && !selectedItem && (
+          {!isLoading && !servicePausedMessage && cartTotalItems > 0 && !selectedItem && (
             <div className={styles.floatingCapsuleCartWrap}>
               <motion.div
                 ref={bottomCartRef}
@@ -2459,7 +2617,7 @@ export default function Menu() {
         />
 
         {/* Customer Bottom Navigation Bar (Menu, Cart, History, Profile) */}
-        {!isLoading && (
+        {!isLoading && !servicePausedMessage && (
           <CustomerBottomNav
             tableNumber={tableNumber}
             tenantId={tenantId}
