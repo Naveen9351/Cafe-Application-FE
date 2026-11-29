@@ -151,8 +151,14 @@ const SuperAdminDashboard = () => {
     const [showResetResultModal, setShowResetResultModal] = useState(false);
     const [resetResultInfo, setResetResultInfo] = useState(null);
     const [showPlanModal, setShowPlanModal] = useState(false);
+    const [customEndDateVal, setCustomEndDateVal] = useState('');
+    const [activationModeVal, setActivationModeVal] = useState('queue'); // 'queue' or 'overwrite'
     const [selectedOperatingMode, setSelectedOperatingMode] = useState('dine_in');
     const [showHistoryModal, setShowHistoryModal] = useState(false);
+    const [deactivateModalTenant, setDeactivateModalTenant] = useState(null);
+    const [deactivateMode, setDeactivateMode] = useState('immediate');
+    const [deactivationDateVal, setDeactivationDateVal] = useState('');
+    const [isDeactivating, setIsDeactivating] = useState(false);
     const [showLogoutModal, setShowLogoutModal] = useState(false);
     const [confirmModal, setConfirmModal] = useState({
         isOpen: false,
@@ -512,6 +518,8 @@ const SuperAdminDashboard = () => {
             enableCustomerOtp: tenant.settings?.enableCustomerOtp !== false,
             plan: mappedPlan,
             customPrice: sub.price !== undefined ? sub.price : defaultPrice,
+            customEndDate: '',
+            activationMode: 'queue',
             customAddons: currentAddons,
             trialFeatureMode: (mappedPlan === 'free_trial' && currentAddons.length > 0) ? 'custom' : 'all'
         });
@@ -551,6 +559,8 @@ const SuperAdminDashboard = () => {
                 enableCustomerOtp: editUserForm.enableCustomerOtp,
                 plan: editUserForm.plan,
                 customPrice: editUserForm.customPrice,
+                customEndDate: editUserForm.customEndDate || undefined,
+                activationMode: editUserForm.activationMode || 'queue',
                 customAddons: editUserForm.plan === 'custom'
                     ? editUserForm.customAddons
                     : (editUserForm.plan === 'free_trial' && editUserForm.trialFeatureMode === 'custom')
@@ -777,16 +787,18 @@ const SuperAdminDashboard = () => {
 
         try {
             const token = localStorage.getItem('token');
-            await axios.put(`${API}/tenants/${editingTenant._id}/subscription`, {
+            const res = await axios.put(`${API}/tenants/${editingTenant._id}/subscription`, {
                 plan: selectedPlan,
                 customPrice: customPriceVal,
+                customEndDate: customEndDateVal || undefined,
+                activationMode: activationModeVal,
                 customAddons: planModalCustomAddons,
                 operatingMode: selectedOperatingMode
             }, {
                 headers: { 'x-auth-token': token }
             });
 
-            toast.success(`Plan & architecture updated for ${editingTenant.name}`);
+            toast.success(res.data?.subscriptionMessage || `Plan updated for ${editingTenant.name}`);
             setTenants(prev => prev.map(t => t._id === editingTenant._id ? {
                 ...t,
                 operatingMode: selectedOperatingMode,
@@ -847,111 +859,55 @@ const SuperAdminDashboard = () => {
         };
     };
 
-    // Handle Deactivate Plan with Live Pro-Rata Refund Telemetry
+    // Handle Deactivate Plan / Set In-between Life (Half Payment)
     const handleDeactivatePlan = (tenant) => {
         if (!tenant) return;
-        const sub = tenant.subscription || {};
-        const refundInfo = calculateRefundDetails(sub);
-        const planDisplayName = (sub.plan || 'Plan').replace(/_/g, ' ').toUpperCase();
-
-        setConfirmModal({
-            isOpen: true,
-            type: 'warning',
-            title: `Deactivate Plan & Compute Refund`,
-            message: '',
-            customBody: (
-                <div style={{ textAlign: 'left', marginBottom: '1.25rem' }}>
-                    <p style={{ margin: '0 0 12px 0', fontSize: '13px', color: '#64748b', lineHeight: 1.5 }}>
-                        Are you sure you want to deactivate the active subscription for <strong>{tenant.name}</strong>?
-                    </p>
-
-                    {/* Pro-Rata Refund Breakdown Box */}
-                    <div style={{
-                        background: '#fffbeb',
-                        border: '1.5px solid #fde68a',
-                        borderRadius: '12px',
-                        padding: '12px 14px',
-                        marginBottom: '10px'
-                    }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                            <span style={{ fontSize: '11px', fontWeight: 800, color: '#92400e', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                                Pro-Rata Refund Calculation
-                            </span>
-                            <span style={{ fontSize: '11px', fontWeight: 800, color: '#b45309', background: '#fef3c7', padding: '2px 7px', borderRadius: '4px' }}>
-                                Auto-Computed
-                            </span>
-                        </div>
-
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px', marginBottom: '10px' }}>
-                            <div style={{ color: '#475569' }}>
-                                Active Plan: <strong style={{ color: '#0f172a' }}>{planDisplayName}</strong>
-                            </div>
-                            <div style={{ color: '#475569' }}>
-                                Plan Price: <strong style={{ color: '#0f172a' }}>₹{Number(sub.price || 0).toLocaleString('en-IN')}</strong>
-                            </div>
-                            <div style={{ color: '#475569' }}>
-                                Days Used: <strong style={{ color: '#0f172a' }}>{refundInfo.usedDays} days</strong>
-                            </div>
-                            <div style={{ color: '#475569' }}>
-                                Days Pending: <strong style={{ color: '#d97706' }}>{refundInfo.remainingDays} days</strong>
-                            </div>
-                        </div>
-
-                        <div style={{
-                            borderTop: '1px dashed #fde68a',
-                            paddingTop: '9px',
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center'
-                        }}>
-                            <div>
-                                <div style={{ fontSize: '11px', fontWeight: 700, color: '#92400e' }}>
-                                    Refund to give back to Cafe Owner:
-                                </div>
-                                <div style={{ fontSize: '10px', color: '#b45309' }}>
-                                    (₹{refundInfo.dailyRate}/day × {refundInfo.remainingDays} pending days)
-                                </div>
-                            </div>
-                            <span style={{ fontSize: '18px', fontWeight: 900, color: '#b45309' }}>
-                                ₹{refundInfo.refundAmount.toLocaleString('en-IN')}
-                            </span>
-                        </div>
-                    </div>
-
-                    <p style={{ margin: 0, fontSize: '11.5px', color: '#94a3b8' }}>
-                        * Cafe ordering and active POS operations will be paused until a new plan is activated.
-                    </p>
-                </div>
-            ),
-            confirmText: `Yes, Deactivate & Refund ₹${refundInfo.refundAmount.toLocaleString('en-IN')}`,
-            cancelText: 'Cancel',
-            onConfirm: () => executeDeactivatePlan(tenant._id, refundInfo.refundAmount, refundInfo.remainingDays)
-        });
+        setDeactivateModalTenant(tenant);
+        setDeactivateMode('immediate');
+        setDeactivationDateVal('');
     };
 
-    const executeDeactivatePlan = async (tenantId, refundAmount = 0, remainingDays = 0) => {
+    const handleSubmitDeactivate = async () => {
+        if (!deactivateModalTenant) return;
+        setIsDeactivating(true);
         try {
-            setConfirmModal(prev => ({ ...prev, loading: true }));
             const token = localStorage.getItem('token');
-            const res = await axios.put(`${API}/tenants/${tenantId}/deactivate-subscription`, {}, {
+            const payload = {
+                mode: deactivateMode,
+                deactivationDate: deactivateMode === 'scheduled' ? deactivationDateVal : undefined
+            };
+            const res = await axios.put(`${API}/tenants/${deactivateModalTenant._id}/deactivate-subscription`, payload, {
                 headers: { 'x-auth-token': token }
             });
 
-            const refund = res.data?.refundCalculation?.refundAmount !== undefined
-                ? res.data.refundCalculation.refundAmount
-                : refundAmount;
-            const days = res.data?.refundCalculation?.remainingDays !== undefined
-                ? res.data.refundCalculation.remainingDays
-                : remainingDays;
-
-            toast.success(`Plan deactivated! ${days} days pending — Refund Due: ₹${refund.toLocaleString('en-IN')}`);
-            setConfirmModal(prev => ({ ...prev, isOpen: false, loading: false }));
+            toast.success(res.data?.message || 'Subscription status updated successfully');
+            if (deactivateMode === 'scheduled' && deactivationDateVal) {
+                const targetEnd = new Date(deactivationDateVal + 'T23:59:59');
+                setTenants(prev => prev.map(t => t._id === deactivateModalTenant._id ? {
+                    ...t,
+                    subscription: {
+                        ...(t.subscription || {}),
+                        endDate: targetEnd,
+                        isActive: true
+                    }
+                } : t));
+            } else {
+                setTenants(prev => prev.map(t => t._id === deactivateModalTenant._id ? {
+                    ...t,
+                    subscription: {
+                        ...(t.subscription || {}),
+                        isActive: false
+                    }
+                } : t));
+            }
+            setDeactivateModalTenant(null);
             if (showPlanModal) setShowPlanModal(false);
             fetchTenantsAndLeads();
         } catch (err) {
-            console.error(err);
-            toast.error("Failed to deactivate plan");
-            setConfirmModal(prev => ({ ...prev, loading: false }));
+            console.error('Deactivation error:', err);
+            toast.error(err.response?.data?.error || 'Failed to update deactivation');
+        } finally {
+            setIsDeactivating(false);
         }
     };
 
@@ -3225,6 +3181,8 @@ const SuperAdminDashboard = () => {
                                                     setSelectedPlan(exploreData.recommendation.recommendedPlan);
                                                     setCustomPriceVal(exploreData.recommendation.suggestedPrice);
                                                     setSelectedOperatingMode(exploreCafe?.operatingMode || exploreCafe?.settings?.operatingMode || 'dine_in');
+                                                    setCustomEndDateVal('');
+                                                    setActivationModeVal('queue');
                                                     setShowExploreModal(false);
                                                     setShowPlanModal(true);
                                                 }}
@@ -3938,6 +3896,57 @@ const SuperAdminDashboard = () => {
                                                 </span>
                                             </label>
                                         </div>
+
+                                        {/* Active Plan Detected: Recharge Activation Timing (Queue vs Overwrite) */}
+                                        {(() => {
+                                            const activeSub = editingUserTenant?.subscription;
+                                            const isPlanActive = Boolean(activeSub?.isActive && activeSub?.endDate && new Date(activeSub.endDate) > new Date());
+                                            if (!isPlanActive) return null;
+                                            return (
+                                                <div style={{ background: '#f0fdf4', padding: '14px 16px', borderRadius: '14px', border: '1px solid #bbf7d0' }}>
+                                                    <div style={{ fontSize: '12px', fontWeight: 750, color: '#166534', marginBottom: 5 }}>
+                                                        Active Plan Chal Raha Hai: {activeSub.plan?.toUpperCase()} (Expires: {new Date(activeSub.endDate).toLocaleDateString('en-IN')})
+                                                    </div>
+                                                    <div style={{ fontSize: '11.5px', color: '#374151', marginBottom: 8 }}>
+                                                        Naya recharge kab start karna hai?
+                                                    </div>
+                                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '12px', color: '#1e293b', cursor: 'pointer' }}>
+                                                            <input
+                                                                type="radio"
+                                                                name="editUserActivationMode"
+                                                                value="queue"
+                                                                checked={editUserForm.activationMode !== 'overwrite'}
+                                                                onChange={() => setEditUserForm({ ...editUserForm, activationMode: 'queue' })}
+                                                                style={{ marginTop: 2 }}
+                                                            />
+                                                            <div>
+                                                                <strong>Continue / Waiting Queue (Recommended)</strong>
+                                                                <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                                    Purana plan {new Date(activeSub.endDate).toLocaleDateString('en-IN')} tak chalta rahega. Naya plan waiting me rahega aur purana khatam hote hi automatic start hoga.
+                                                                </div>
+                                                            </div>
+                                                        </label>
+                                                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '12px', color: '#1e293b', cursor: 'pointer' }}>
+                                                            <input
+                                                                type="radio"
+                                                                name="editUserActivationMode"
+                                                                value="overwrite"
+                                                                checked={editUserForm.activationMode === 'overwrite'}
+                                                                onChange={() => setEditUserForm({ ...editUserForm, activationMode: 'overwrite' })}
+                                                                style={{ marginTop: 2 }}
+                                                            />
+                                                            <div>
+                                                                <strong>Overwrite Immediately (तुरंत चालू करें)</strong>
+                                                                <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                                    Purane plan ko abhi expire karke naya plan aaj se hi activate kar diya jayega.
+                                                                </div>
+                                                            </div>
+                                                        </label>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
                                     </div>
                                 )}
                             </div>
@@ -4343,6 +4352,57 @@ const SuperAdminDashboard = () => {
                                 />
                             </div>
 
+                            {/* Active Plan Detected: Recharge Activation Timing (Queue vs Overwrite) */}
+                            {(() => {
+                                const activeSub = editingTenant?.subscription;
+                                const isPlanActive = Boolean(activeSub?.isActive && activeSub?.endDate && new Date(activeSub.endDate) > new Date());
+                                if (!isPlanActive) return null;
+                                return (
+                                    <div style={{ background: '#f0fdf4', padding: '12px', borderRadius: '10px', border: '1px solid #bbf7d0' }}>
+                                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#166534', marginBottom: 5 }}>
+                                            Active Plan Chal Raha Hai: {activeSub.plan?.toUpperCase()} (Ends: {new Date(activeSub.endDate).toLocaleDateString('en-IN')})
+                                        </div>
+                                        <div style={{ fontSize: '11.5px', color: '#374151', marginBottom: 8 }}>
+                                            Naya plan kaise apply karna hai?
+                                        </div>
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '12px', color: '#1e293b', cursor: 'pointer' }}>
+                                                <input
+                                                    type="radio"
+                                                    name="planModalActivationMode"
+                                                    value="queue"
+                                                    checked={activationModeVal === 'queue'}
+                                                    onChange={() => setActivationModeVal('queue')}
+                                                    style={{ marginTop: 2 }}
+                                                />
+                                                <div>
+                                                    <strong>Continue / Waiting Queue (Recommended)</strong>
+                                                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                        Purana plan {new Date(activeSub.endDate).toLocaleDateString('en-IN')} tak chalta rahega. Naya plan waiting me rahega aur automatic chalu hoga.
+                                                    </div>
+                                                </div>
+                                            </label>
+                                            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: '12px', color: '#1e293b', cursor: 'pointer' }}>
+                                                <input
+                                                    type="radio"
+                                                    name="planModalActivationMode"
+                                                    value="overwrite"
+                                                    checked={activationModeVal === 'overwrite'}
+                                                    onChange={() => setActivationModeVal('overwrite')}
+                                                    style={{ marginTop: 2 }}
+                                                />
+                                                <div>
+                                                    <strong>Overwrite Immediately (तुरंत चालू करें)</strong>
+                                                    <div style={{ fontSize: '11px', color: '#64748b' }}>
+                                                        Purana plan turant expire ho jayega aur naya plan aaj se hi activate hoga.
+                                                    </div>
+                                                </div>
+                                            </label>
+                                        </div>
+                                    </div>
+                                );
+                            })()}
+
                             <div className={styles.modalActions} style={{ marginTop: 12 }}>
                                 <button type="button" onClick={() => setShowPlanModal(false)} className={styles.cancelBtn}>Cancel</button>
                                 <button type="submit" disabled={isUpdatingPlan} className={styles.saveBtn}>
@@ -4395,30 +4455,250 @@ const SuperAdminDashboard = () => {
                                                 No subscription history logged yet.
                                             </td>
                                         </tr>
-                                    ) : (
-                                        tenantHistoryLogs.map((log, idx) => (
-                                            <tr key={idx}>
-                                                <td style={{ fontWeight: 500 }}>{log.plan}</td>
-                                                <td>₹{log.price}</td>
-                                                <td>{log.startDate ? new Date(log.startDate).toLocaleDateString('en-IN') : 'N/A'}</td>
-                                                <td>{log.endDate ? new Date(log.endDate).toLocaleDateString('en-IN') : 'N/A'}</td>
-                                                <td>
-                                                    <span className={styles.badge} style={{
-                                                        background: log.status === 'active' ? '#dcfce7' : '#fee2e2',
-                                                        color: log.status === 'active' ? '#166534' : '#dc2626'
-                                                    }}>
-                                                        {(log.status || 'active').toUpperCase()}
-                                                    </span>
-                                                </td>
-                                            </tr>
-                                        ))
-                                    )}
+                                    ) : (() => {
+                                        // Calculate the single active index from the history logs
+                                        const now = new Date();
+                                        const isSubActive = Boolean(historyTenant?.subscription?.isActive !== false);
+                                        let activeIndex = -1;
+                                        if (isSubActive) {
+                                            for (let i = tenantHistoryLogs.length - 1; i >= 0; i--) {
+                                                const item = tenantHistoryLogs[i];
+                                                const s = (item.status || '').toLowerCase();
+                                                const end = item.endDate ? new Date(item.endDate) : null;
+                                                if (s !== 'deactivated' && s !== 'queued' && s !== 'superseded' && (!end || end >= now)) {
+                                                    activeIndex = i;
+                                                    break;
+                                                }
+                                            }
+                                        }
+
+                                        return tenantHistoryLogs.map((log, idx) => {
+                                            const s = (log.status || '').toLowerCase();
+                                            const isThisActive = (idx === activeIndex);
+
+                                            let badgeText = 'EXPIRED';
+                                            let bg = '#f1f5f9';
+                                            let text = '#64748b';
+
+                                            if (s === 'queued' || s === 'waiting') {
+                                                badgeText = 'WAITING';
+                                                bg = '#fef3c7';
+                                                text = '#92400e';
+                                            } else if (s === 'deactivated') {
+                                                badgeText = 'DEACTIVATED';
+                                                bg = '#fee2e2';
+                                                text = '#dc2626';
+                                            } else if (isThisActive) {
+                                                badgeText = 'ACTIVE';
+                                                bg = '#dcfce7';
+                                                text = '#166534';
+                                            } else {
+                                                badgeText = 'EXPIRED';
+                                                bg = '#f1f5f9';
+                                                text = '#64748b';
+                                            }
+
+                                            return (
+                                                <tr key={idx}>
+                                                    <td style={{ fontWeight: 500 }}>{log.plan}</td>
+                                                    <td>₹{log.price}</td>
+                                                    <td>{log.startDate ? new Date(log.startDate).toLocaleDateString('en-IN') : 'N/A'}</td>
+                                                    <td>{log.endDate ? new Date(log.endDate).toLocaleDateString('en-IN') : 'N/A'}</td>
+                                                    <td>
+                                                        <span
+                                                            className={styles.badge}
+                                                            style={{
+                                                                background: bg,
+                                                                color: text,
+                                                                fontWeight: 700,
+                                                                padding: '3px 8px',
+                                                                borderRadius: '6px'
+                                                            }}
+                                                            title={log.notes || undefined}
+                                                        >
+                                                            {badgeText}
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        });
+                                    })()}
                                 </tbody>
                             </table>
                         </div>
 
                         <div style={{ marginTop: 20, textAlign: 'right' }}>
                             <button type="button" onClick={() => setShowHistoryModal(false)} className={styles.cancelBtn}>Close</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* DEACTIVATE PLAN / SET IN-BETWEEN LIFE MODAL */}
+            {deactivateModalTenant && (
+                <div className={styles.modalOverlay}>
+                    <div className={styles.modalContent} style={{ maxWidth: 520 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <div style={{
+                                    width: 40,
+                                    height: 40,
+                                    borderRadius: '50%',
+                                    background: '#fef3c7',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    color: '#d97706'
+                                }}>
+                                    <PowerOff size={20} />
+                                </div>
+                                <div>
+                                    <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 700, color: '#0f172a' }}>
+                                        Deactivate Plan & Set Life
+                                    </h2>
+                                    <div style={{ fontSize: '12px', color: '#64748b' }}>
+                                        Cafe: <strong>{deactivateModalTenant.name}</strong>
+                                    </div>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setDeactivateModalTenant(null)}
+                                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b' }}
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+
+                        {/* Current Plan Summary Card */}
+                        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '12px 14px', marginBottom: 16 }}>
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', fontSize: '12px' }}>
+                                <div>
+                                    Active Plan: <strong>{(deactivateModalTenant.subscription?.plan || 'Plan').toUpperCase()}</strong>
+                                </div>
+                                <div>
+                                    Plan Price: <strong>₹{deactivateModalTenant.subscription?.price || 0}</strong>
+                                </div>
+                                <div>
+                                    Started: <strong>{deactivateModalTenant.subscription?.startDate ? new Date(deactivateModalTenant.subscription.startDate).toLocaleDateString('en-IN') : 'N/A'}</strong>
+                                </div>
+                                <div>
+                                    Current End Date: <strong style={{ color: '#2563eb' }}>{deactivateModalTenant.subscription?.endDate ? new Date(deactivateModalTenant.subscription.endDate).toLocaleDateString('en-IN') : 'N/A'}</strong>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Deactivation Mode Options */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 18 }}>
+                            {/* Option 1: Immediate Deactivation */}
+                            <label style={{
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: 10,
+                                padding: '14px',
+                                borderRadius: '12px',
+                                border: `1.5px solid ${deactivateMode === 'immediate' ? '#f59e0b' : '#e2e8f0'}`,
+                                background: deactivateMode === 'immediate' ? '#fffbeb' : '#ffffff',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s'
+                            }}>
+                                <input
+                                    type="radio"
+                                    name="deactOption"
+                                    value="immediate"
+                                    checked={deactivateMode === 'immediate'}
+                                    onChange={() => setDeactivateMode('immediate')}
+                                    style={{ marginTop: 3 }}
+                                />
+                                <div style={{ flex: 1 }}>
+                                    <div style={{ fontWeight: 700, fontSize: '13px', color: '#92400e' }}>
+                                        Deactivate Immediately
+                                    </div>
+                                    <div style={{ fontSize: '11.5px', color: '#78350f', marginTop: 3, lineHeight: 1.4 }}>
+                                        {(() => {
+                                            const ref = calculateRefundDetails(deactivateModalTenant.subscription);
+                                            return (
+                                                <span style={{ display: 'block', marginTop: 3, fontWeight: 600 }}>
+                                                    Pro-Rata Refund Due: ₹{ref.refundAmount} ({ref.remainingDays} days pending).
+                                                </span>
+                                            );
+                                        })()}
+                                    </div>
+                                </div>
+                            </label>
+
+                            {/* Option 2: Set In-Between Deactivation Date (Half Payment / Custom Life) */}
+                            <label style={{
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: 10,
+                                padding: '14px',
+                                borderRadius: '12px',
+                                border: `1.5px solid ${deactivateMode === 'scheduled' ? '#2563eb' : '#e2e8f0'}`,
+                                background: deactivateMode === 'scheduled' ? '#eff6ff' : '#ffffff',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s'
+                            }}>
+                                <input
+                                    type="radio"
+                                    name="deactOption"
+                                    value="scheduled"
+                                    checked={deactivateMode === 'scheduled'}
+                                    onChange={() => setDeactivateMode('scheduled')}
+                                    style={{ marginTop: 3 }}
+                                />
+                                <div style={{ flex: 1 }}>
+                                    <div style={{ fontWeight: 700, fontSize: '13px', color: '#1e40af' }}>
+                                        Set In-Between Deactivation Date
+                                    </div>
+
+
+                                    {deactivateMode === 'scheduled' && (
+                                        <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid #bfdbfe' }}>
+                                            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 650, color: '#1e293b', marginBottom: 5 }}>
+                                                New Deactivation Date Chunein:
+                                            </label>
+                                            <input
+                                                type="date"
+                                                value={deactivationDateVal}
+                                                onChange={(e) => setDeactivationDateVal(e.target.value)}
+                                                min={new Date().toISOString().split('T')[0]}
+                                                style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1.5px solid #60a5fa', fontSize: '13px', background: '#ffffff', boxSizing: 'border-box' }}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            </label>
+                        </div>
+
+                        {/* Modal Footer Actions */}
+                        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
+                            <button
+                                type="button"
+                                onClick={() => setDeactivateModalTenant(null)}
+                                className={styles.cancelBtn}
+                                style={{ padding: '9px 18px' }}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isDeactivating || (deactivateMode === 'scheduled' && !deactivationDateVal)}
+                                onClick={handleSubmitDeactivate}
+                                style={{
+                                    padding: '9px 20px',
+                                    borderRadius: '10px',
+                                    border: 'none',
+                                    background: deactivateMode === 'immediate' ? '#d97706' : '#2563eb',
+                                    color: '#ffffff',
+                                    fontWeight: 700,
+                                    fontSize: '13px',
+                                    cursor: 'pointer',
+                                    boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
+                                }}
+                            >
+                                {isDeactivating ? 'Updating...' : (deactivateMode === 'immediate' ? 'Yes, Deactivate Now' : 'Save Deactivation Date')}
+                            </button>
                         </div>
                     </div>
                 </div>

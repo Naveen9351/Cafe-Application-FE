@@ -3798,25 +3798,41 @@ export default function AdminPanel() {
                       </motion.div>
                     )}
 
-                    {/* 3-DAY EXPIRY & DEACTIVATION ALERT BANNER */}
+                    {/* 5-DAY EXPIRY & DEACTIVATION ALERT BANNER */}
                     {(() => {
                       const sub = tenantInfo?.subscription;
                       if (!sub) return null;
                       const now = new Date();
                       const endDate = sub.endDate ? new Date(sub.endDate) : null;
                       const daysLeft = endDate ? Math.ceil((endDate - now) / (1000 * 60 * 60 * 24)) : null;
-                      const isExpiring3Days = daysLeft !== null && daysLeft >= 0 && daysLeft <= 3 && sub.isActive;
+                      const isExpiringSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 5 && sub.isActive;
                       const isExpired = endDate && endDate < now;
+                      const hasQueuedPlan = Array.isArray(tenantInfo?.subscriptionQueue) && tenantInfo.subscriptionQueue.length > 0;
 
-                      if (!sub.isActive || isExpired || isExpiring3Days) {
+                      if (!sub.isActive || isExpired || isExpiringSoon) {
                         return (
-                          <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', padding: '10px 16px', borderRadius: '10px', marginBottom: '1.15rem', display: 'flex', alignItems: 'center', gap: 10, color: '#92400e', fontSize: '12.5px', fontWeight: 500 }}>
-                            <AlertTriangle size={18} color="#d97706" />
-                            <span>
-                              {!sub.isActive || isExpired
-                                ? `⚠️ Subscription Alert: Your cafe subscription plan is currently ${!sub.isActive ? 'deactivated' : 'expired'}. Please contact SuperAdmin to renew your plan.`
-                                : `⚠️ Subscription Alert: Your subscription plan will expire in ${daysLeft} day(s) (on ${endDate ? endDate.toLocaleDateString('en-IN') : ''}). Please contact SuperAdmin support to renew.`}
-                            </span>
+                          <div style={{ background: isExpired || !sub.isActive ? '#fef2f2' : '#fffbeb', border: `1px solid ${isExpired || !sub.isActive ? '#fecaca' : '#fcd34d'}`, padding: '12px 18px', borderRadius: '12px', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: 12, color: isExpired || !sub.isActive ? '#b91c1c' : '#92400e', fontSize: '13px', fontWeight: 500, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+                            <AlertTriangle size={20} color={isExpired || !sub.isActive ? '#dc2626' : '#d97706'} style={{ flexShrink: 0 }} />
+                            <div style={{ flex: 1, lineHeight: 1.45 }}>
+                              {!sub.isActive || isExpired ? (
+                                <span>
+                                  <strong>Subscription Warning:</strong> Your cafe subscription plan is currently <strong>{!sub.isActive ? 'deactivated' : 'expired'}</strong>. Access to new orders and features may be suspended. Please contact SuperAdmin to renew your plan.
+                                </span>
+                              ) : (
+                                <span>
+                                  <strong>Subscription Renewal Notice:</strong> Your plan will expire in <strong>{daysLeft} day(s)</strong> (on {endDate ? endDate.toLocaleDateString('en-IN') : ''}).
+                                  {hasQueuedPlan ? (
+                                    <span style={{ display: 'block', marginTop: 2, color: '#15803d', fontWeight: 600 }}>
+                                      ✓ A renewed plan is already queued and will automatically activate on {endDate ? endDate.toLocaleDateString('en-IN') : ''}.
+                                    </span>
+                                  ) : (
+                                    <span style={{ display: 'block', marginTop: 2 }}>
+                                      Please complete the renewal payment or contact SuperAdmin support to prevent any operational downtime.
+                                    </span>
+                                  )}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         );
                       }
