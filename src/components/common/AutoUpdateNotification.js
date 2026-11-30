@@ -16,11 +16,7 @@ const AutoUpdateNotification = () => {
     try {
       const baseApi = API_URL ? API_URL.replace(/\/+$/, '') : '/api';
       const res = await fetch(`${baseApi}/version?_t=${Date.now()}`, {
-        cache: 'no-store',
-        headers: {
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
-          Pragma: 'no-cache'
-        }
+        cache: 'no-store'
       });
       if (!res.ok) return;
 
