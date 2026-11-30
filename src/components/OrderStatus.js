@@ -1468,10 +1468,10 @@ const OrderStatus = () => {
                     )}
                     <QrCode size={24} color={billPaymentMethod === 'UPI' ? theme.accent : theme.textMuted} style={{ marginBottom: '6px' }} />
                     <div style={{ fontSize: '0.9rem', fontWeight: 800, color: theme.textMain }}>
-                      UPI / Online
+                      {cleanUpiId ? 'UPI / Online' : 'UPI'}
                     </div>
                     <div style={{ fontSize: '0.7rem', color: theme.textMuted, marginTop: '2px', lineHeight: 1.2 }}>
-                      GPay, PhonePe, Paytm, QR
+                      {cleanUpiId ? 'GPay, PhonePe, Paytm, QR' : 'Pay via UPI at table / counter'}
                     </div>
                   </div>
 

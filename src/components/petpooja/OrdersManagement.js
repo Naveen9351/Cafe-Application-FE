@@ -28,6 +28,9 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
   const [paymentFilter, setPaymentFilter] = useState(initialPaymentFilter || 'all'); // 'all', 'paid', 'unpaid', 'upi', 'cash', 'card', 'khata'
   const [statusFilter, setStatusFilter] = useState('all'); // 'all', 'pending', 'preparing', 'ready', 'completed', 'cancelled'
   const [sortBy, setSortBy] = useState('newest'); // 'newest', 'oldest', 'highest_amount', 'lowest_amount'
+  const [dateFilter, setDateFilter] = useState('all'); // 'all', 'today', 'yesterday', 'this_week', 'last_7_days', 'this_month', 'custom'
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const filterRef = useRef(null);
@@ -37,6 +40,9 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
   const [draftPaymentFilter, setDraftPaymentFilter] = useState(initialPaymentFilter || 'all');
   const [draftStatusFilter, setDraftStatusFilter] = useState('all');
   const [draftSortBy, setDraftSortBy] = useState('newest');
+  const [draftDateFilter, setDraftDateFilter] = useState('all');
+  const [draftStartDate, setDraftStartDate] = useState('');
+  const [draftEndDate, setDraftEndDate] = useState('');
 
   // Server-side Pagination State (20 Limit)
   const [ordersPage, setOrdersPage] = useState(1);
@@ -51,7 +57,10 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     q = search,
     pay = paymentFilter,
     st = statusFilter,
-    sort = sortBy
+    sort = sortBy,
+    dt = dateFilter,
+    sDate = startDate,
+    eDate = endDate
   ) => {
     setIsLoading(true);
     const token = localStorage.getItem('token');
@@ -60,6 +69,9 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
         let url = `${API}/orders?paginate=true&page=${page}&limit=${ordersPageSize}&sortBy=${sort}`;
         if (q && q.trim()) url += `&search=${encodeURIComponent(q.trim())}`;
         if (st && st !== 'all') url += `&status=${encodeURIComponent(st)}`;
+        if (dt && dt !== 'all') url += `&range=${encodeURIComponent(dt)}`;
+        if (sDate) url += `&startDate=${encodeURIComponent(sDate)}`;
+        if (eDate) url += `&endDate=${encodeURIComponent(eDate)}`;
         if (pay && pay !== 'all') {
           if (['upi', 'cash', 'card', 'khata'].includes(pay.toLowerCase())) {
             url += `&paymentMethod=${encodeURIComponent(pay)}`;
@@ -104,17 +116,17 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
       setIsServerPaginated(false);
     }
     setIsLoading(false);
-  }, [orders, ordersPageSize]);
+  }, [orders, ordersPageSize, search, paymentFilter, statusFilter, sortBy, dateFilter, startDate, endDate]);
 
   // Initial load and pagination page-change listener (filters only fire explicitly on Apply Filter click)
   const isInitialMount = useRef(true);
   useEffect(() => {
     if (isInitialMount.current) {
       isInitialMount.current = false;
-      fetchOrders(1, search, paymentFilter, statusFilter, sortBy);
+      fetchOrders(1, search, paymentFilter, statusFilter, sortBy, dateFilter, startDate, endDate);
       return;
     }
-    fetchOrders(ordersPage, search, paymentFilter, statusFilter, sortBy);
+    fetchOrders(ordersPage, search, paymentFilter, statusFilter, sortBy, dateFilter, startDate, endDate);
   }, [ordersPage]);
 
   // Sync with initialPaymentFilter prop if changed by parent (e.g. Dashboard card click)
@@ -123,7 +135,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
       setPaymentFilter(initialPaymentFilter);
       setDraftPaymentFilter(initialPaymentFilter);
       setOrdersPage(1);
-      fetchOrders(1, search, initialPaymentFilter, statusFilter, sortBy);
+      fetchOrders(1, search, initialPaymentFilter, statusFilter, sortBy, dateFilter, startDate, endDate);
     }
   }, [initialPaymentFilter]);
 
@@ -131,7 +143,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
   useEffect(() => {
     if (isInitialMount.current) return;
     const timer = setTimeout(() => {
-      fetchOrders(1, search, paymentFilter, statusFilter, sortBy);
+      fetchOrders(1, search, paymentFilter, statusFilter, sortBy, dateFilter, startDate, endDate);
     }, 350);
     return () => clearTimeout(timer);
   }, [search]);
@@ -381,6 +393,44 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
         // 3. Status Filter
         if (statusFilter !== 'all' && status !== statusFilter) return false;
 
+        // 4. Date Filter
+        if (dateFilter && dateFilter !== 'all') {
+          const oDate = new Date(o.createdAt || Date.now());
+          const now = new Date();
+          if (dateFilter === 'today') {
+            if (oDate.toDateString() !== now.toDateString()) return false;
+          } else if (dateFilter === 'yesterday') {
+            const yest = new Date(now);
+            yest.setDate(yest.getDate() - 1);
+            if (oDate.toDateString() !== yest.toDateString()) return false;
+          } else if (dateFilter === 'this_week') {
+            const day = now.getDay();
+            const diff = now.getDate() - day + (day === 0 ? -6 : 1);
+            const startOfWeek = new Date(now);
+            startOfWeek.setDate(diff);
+            startOfWeek.setHours(0, 0, 0, 0);
+            if (oDate < startOfWeek) return false;
+          } else if (dateFilter === 'last_7_days') {
+            const past7 = new Date(now);
+            past7.setDate(past7.getDate() - 6);
+            past7.setHours(0, 0, 0, 0);
+            if (oDate < past7) return false;
+          } else if (dateFilter === 'this_month') {
+            if (oDate.getMonth() !== now.getMonth() || oDate.getFullYear() !== now.getFullYear()) return false;
+          } else if (dateFilter === 'custom') {
+            if (startDate) {
+              const s = new Date(startDate);
+              s.setHours(0, 0, 0, 0);
+              if (oDate < s) return false;
+            }
+            if (endDate) {
+              const e = new Date(endDate);
+              e.setHours(23, 59, 59, 999);
+              if (oDate > e) return false;
+            }
+          }
+        }
+
         return true;
       })
       .sort((a, b) => {
@@ -395,7 +445,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
         if (sortBy === 'lowest_amount') return aTotal - bTotal;
         return 0;
       });
-  }, [localOrders, search, paymentFilter, statusFilter, sortBy]);
+  }, [localOrders, search, paymentFilter, statusFilter, sortBy, dateFilter, startDate, endDate]);
 
   // Group Filtered Orders by Date
   const groupedOrdersByDate = useMemo(() => {
@@ -444,7 +494,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
   // Reset page when filter changes
   useEffect(() => {
     setOrdersPage(1);
-  }, [search, paymentFilter, statusFilter, sortBy]);
+  }, [search, paymentFilter, statusFilter, sortBy, dateFilter, startDate, endDate]);
 
   const totalOrdersPages = isServerPaginated
     ? totalServerPages
@@ -462,7 +512,11 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     return filteredOrders.slice(start, start + ordersPageSize);
   }, [isServerPaginated, localOrders, filteredOrders, ordersPage, ordersPageSize]);
 
-  const activeFilterCount = (search.trim() ? 1 : 0) + (paymentFilter !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0) + (sortBy !== 'newest' ? 1 : 0);
+  const activeFilterCount = (search.trim() ? 1 : 0) +
+    (paymentFilter !== 'all' ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'newest' ? 1 : 0) +
+    (dateFilter !== 'all' ? 1 : 0);
   const hasActiveFilters = activeFilterCount > 0;
 
   const handleOpenFilterModal = () => {
@@ -470,6 +524,9 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     setDraftPaymentFilter(paymentFilter);
     setDraftStatusFilter(statusFilter);
     setDraftSortBy(sortBy);
+    setDraftDateFilter(dateFilter);
+    setDraftStartDate(startDate);
+    setDraftEndDate(endDate);
     setIsFilterModalOpen(true);
   };
 
@@ -478,8 +535,11 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     setPaymentFilter(draftPaymentFilter);
     setStatusFilter(draftStatusFilter);
     setSortBy(draftSortBy);
+    setDateFilter(draftDateFilter);
+    setStartDate(draftStartDate);
+    setEndDate(draftEndDate);
     setOrdersPage(1);
-    fetchOrders(1, draftSearch, draftPaymentFilter, draftStatusFilter, draftSortBy);
+    fetchOrders(1, draftSearch, draftPaymentFilter, draftStatusFilter, draftSortBy, draftDateFilter, draftStartDate, draftEndDate);
     setIsFilterModalOpen(false);
   };
 
@@ -488,12 +548,18 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     setDraftPaymentFilter('all');
     setDraftStatusFilter('all');
     setDraftSortBy('newest');
+    setDraftDateFilter('all');
+    setDraftStartDate('');
+    setDraftEndDate('');
     setSearch('');
     setPaymentFilter('all');
     setStatusFilter('all');
     setSortBy('newest');
+    setDateFilter('all');
+    setStartDate('');
+    setEndDate('');
     setOrdersPage(1);
-    fetchOrders(1, '', 'all', 'all', 'newest');
+    fetchOrders(1, '', 'all', 'all', 'newest', 'all', '', '');
     setIsFilterModalOpen(false);
   };
 
@@ -501,28 +567,39 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     setSearch('');
     setDraftSearch('');
     setOrdersPage(1);
-    fetchOrders(1, '', paymentFilter, statusFilter, sortBy);
+    fetchOrders(1, '', paymentFilter, statusFilter, sortBy, dateFilter, startDate, endDate);
   };
 
   const handleRemovePayment = () => {
     setPaymentFilter('all');
     setDraftPaymentFilter('all');
     setOrdersPage(1);
-    fetchOrders(1, search, 'all', statusFilter, sortBy);
+    fetchOrders(1, search, 'all', statusFilter, sortBy, dateFilter, startDate, endDate);
   };
 
   const handleRemoveStatus = () => {
     setStatusFilter('all');
     setDraftStatusFilter('all');
     setOrdersPage(1);
-    fetchOrders(1, search, paymentFilter, 'all', sortBy);
+    fetchOrders(1, search, paymentFilter, 'all', sortBy, dateFilter, startDate, endDate);
   };
 
   const handleRemoveSort = () => {
     setSortBy('newest');
     setDraftSortBy('newest');
     setOrdersPage(1);
-    fetchOrders(1, search, paymentFilter, statusFilter, 'newest');
+    fetchOrders(1, search, paymentFilter, statusFilter, 'newest', dateFilter, startDate, endDate);
+  };
+
+  const handleRemoveDate = () => {
+    setDateFilter('all');
+    setStartDate('');
+    setEndDate('');
+    setDraftDateFilter('all');
+    setDraftStartDate('');
+    setDraftEndDate('');
+    setOrdersPage(1);
+    fetchOrders(1, search, paymentFilter, statusFilter, sortBy, 'all', '', '');
   };
 
   // Ellipsis Pagination Generator Helper
@@ -584,6 +661,59 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                 <X size={12} />
               </button>
             )}
+          </div>
+
+          {/* Quick Date-Wise Filter Select */}
+          <div style={{ display: 'flex', alignItems: 'center' }}>
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: dateFilter !== 'all' ? '#eff6ff' : '#ffffff',
+              border: dateFilter !== 'all' ? '1.5px solid #3b82f6' : '1.5px solid #cbd5e1',
+              borderRadius: '8px',
+              padding: '0 8px',
+              height: '34px',
+              transition: 'all 0.15s ease'
+            }}>
+              <Calendar size={13} color={dateFilter !== 'all' ? '#2563eb' : '#64748b'} />
+              <select
+                value={dateFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDateFilter(val);
+                  setDraftDateFilter(val);
+                  setOrdersPage(1);
+                  if (val !== 'custom') {
+                    setStartDate('');
+                    setEndDate('');
+                    setDraftStartDate('');
+                    setDraftEndDate('');
+                    fetchOrders(1, search, paymentFilter, statusFilter, sortBy, val, '', '');
+                  } else {
+                    handleOpenFilterModal();
+                  }
+                }}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  fontSize: '0.8rem',
+                  color: dateFilter !== 'all' ? '#1e40af' : '#334155',
+                  fontWeight: dateFilter !== 'all' ? 700 : 500,
+                  outline: 'none',
+                  cursor: 'pointer'
+                }}
+                title="Date Filter"
+              >
+                <option value="all">All Dates</option>
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="this_week">This Week</option>
+                <option value="last_7_days">Last 7 Days</option>
+                <option value="this_month">This Month</option>
+                <option value="custom">Custom Date...</option>
+              </select>
+            </div>
           </div>
 
           {/* Combined Filter Button */}
@@ -730,6 +860,18 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
               <span className={styles.filterChip}>
                 Status: {statusFilter.toUpperCase()}
                 <button type="button" onClick={handleRemoveStatus} className={styles.filterChipRemove}>
+                  <X size={10} />
+                </button>
+              </span>
+            )}
+            {dateFilter !== 'all' && (
+              <span className={styles.filterChip}>
+                Date: {
+                  dateFilter === 'custom' && (startDate || endDate)
+                    ? `${startDate || 'Start'} to ${endDate || 'Now'}`
+                    : dateFilter.replace('_', ' ').toUpperCase()
+                }
+                <button type="button" onClick={handleRemoveDate} className={styles.filterChipRemove}>
                   <X size={10} />
                 </button>
               </span>
@@ -1314,7 +1456,11 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                   <Filter size={16} color="#2563eb" />
                   <h3 className={styles.filterModalTitle}>Filter Orders</h3>
                   {(() => {
-                    const draftCount = (draftSearch.trim() ? 1 : 0) + (draftPaymentFilter !== 'all' ? 1 : 0) + (draftStatusFilter !== 'all' ? 1 : 0) + (draftSortBy !== 'newest' ? 1 : 0);
+                    const draftCount = (draftSearch.trim() ? 1 : 0) +
+                      (draftPaymentFilter !== 'all' ? 1 : 0) +
+                      (draftStatusFilter !== 'all' ? 1 : 0) +
+                      (draftSortBy !== 'newest' ? 1 : 0) +
+                      (draftDateFilter !== 'all' ? 1 : 0);
                     return draftCount > 0 ? (
                       <span className={styles.filterBadgeCount}>{draftCount} active</span>
                     ) : null;
@@ -1387,6 +1533,47 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                     </select>
                   </div>
 
+                  {/* Date Range */}
+                  <div className={styles.filterGroup} style={{ gridColumn: '1 / -1' }}>
+                    <label className={styles.filterLabel}>Date Range</label>
+                    <select
+                      value={draftDateFilter}
+                      onChange={(e) => setDraftDateFilter(e.target.value)}
+                      className={styles.modalSelectField}
+                    >
+                      <option value="all">All Dates (Lifetime)</option>
+                      <option value="today">Today</option>
+                      <option value="yesterday">Yesterday</option>
+                      <option value="this_week">This Week</option>
+                      <option value="last_7_days">Last 7 Days</option>
+                      <option value="this_month">This Month</option>
+                      <option value="custom">Custom Date Range</option>
+                    </select>
+
+                    {draftDateFilter === 'custom' && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: '8px' }}>
+                        <div>
+                          <label style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, display: 'block', marginBottom: '3px' }}>From Date</label>
+                          <input
+                            type="date"
+                            value={draftStartDate}
+                            onChange={(e) => setDraftStartDate(e.target.value)}
+                            className={styles.modalSelectField}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, display: 'block', marginBottom: '3px' }}>To Date</label>
+                          <input
+                            type="date"
+                            value={draftEndDate}
+                            onChange={(e) => setDraftEndDate(e.target.value)}
+                            className={styles.modalSelectField}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Sorting */}
                   <div className={styles.filterGroup} style={{ gridColumn: '1 / -1' }}>
                     <label className={styles.filterLabel}>Sort By</label>
@@ -1409,7 +1596,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                   type="button"
                   onClick={resetFilters}
                   className={styles.filterResetBtn}
-                  disabled={!hasActiveFilters && !draftSearch && draftPaymentFilter === 'all' && draftStatusFilter === 'all' && draftSortBy === 'newest'}
+                  disabled={!hasActiveFilters && !draftSearch && draftPaymentFilter === 'all' && draftStatusFilter === 'all' && draftSortBy === 'newest' && draftDateFilter === 'all'}
                 >
                   Reset Filters
                 </button>
