@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Grid, Plus, Search, Check, X, RefreshCw, CreditCard, 
   Trash2, QrCode, Printer, Smartphone, Zap, Coffee, 

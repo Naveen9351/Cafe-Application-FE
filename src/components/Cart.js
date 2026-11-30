@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useCartContext } from "../context/CartContext";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import axios from "axios";
