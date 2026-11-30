@@ -66,6 +66,15 @@ export default function Cart() {
     const isSuspended = tenantInfo.status === 'inactive' || tenantInfo.status === 'suspended';
     return !isSubActive || isExpired || isSuspended;
   }, [tenantInfo]);
+
+  // Check if cafe owner has configured their direct UPI ID / QR
+  const rawOwnerUpi = useMemo(() => {
+    return (tenantInfo?.settings?.upiId || tenantInfo?.upiId || localStorage.getItem('tenant_upi_id') || '').trim();
+  }, [tenantInfo]);
+  const isEmailUpi = rawOwnerUpi.endsWith('@gmail.com') || rawOwnerUpi.endsWith('@yahoo.com');
+  const hasOwnerUpi = Boolean(rawOwnerUpi && !isEmailUpi && rawOwnerUpi.includes('@'));
+  const cleanUpiId = hasOwnerUpi ? rawOwnerUpi : '';
+
   const [isVerificationOpen, setIsVerificationOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState('UPI'); // 'UPI' or 'Cash'
   const [isUpiModalOpen, setIsUpiModalOpen] = useState(false);
@@ -521,7 +530,13 @@ export default function Cart() {
     };
 
     if (paymentMethod === 'UPI') {
-      setIsUpiModalOpen(true);
+      if (hasOwnerUpi) {
+        setIsUpiModalOpen(true);
+      } else {
+        // Cafe owner has not configured their own UPI ID/QR yet
+        // Place order directly with UPI payment method without opening PhonePe/GPay/Paytm app intents
+        executeOrderPlacement(effectiveCustomer, 'UPI');
+      }
     } else {
       executeOrderPlacement(effectiveCustomer, 'Cash');
     }
@@ -531,7 +546,11 @@ export default function Cart() {
     setCustomer(verifiedUser);
     setIsVerificationOpen(false);
     if (paymentMethod === 'UPI') {
-      setIsUpiModalOpen(true);
+      if (hasOwnerUpi) {
+        setIsUpiModalOpen(true);
+      } else {
+        executeOrderPlacement(verifiedUser, 'UPI');
+      }
     } else {
       executeOrderPlacement(verifiedUser, 'Cash');
     }
@@ -1022,10 +1041,10 @@ export default function Cart() {
                       <Smartphone size={17} color={paymentMethod === 'UPI' ? theme.accent : theme.textMuted} />
                     </div>
                     <span style={{ fontSize: '0.88rem', fontWeight: 800, color: paymentMethod === 'UPI' ? theme.accent : theme.textMain }}>
-                      UPI / QR Pay
+                      {hasOwnerUpi ? 'UPI / QR Pay' : 'UPI'}
                     </span>
                     <span style={{ fontSize: '0.68rem', color: theme.textMuted, marginTop: 2, textAlign: 'center', fontWeight: 600 }}>
-                      GPay • PhonePe • Paytm
+                      {hasOwnerUpi ? 'GPay • PhonePe • Paytm' : 'Pay via UPI at table / counter'}
                     </span>
                   </motion.div>
 
@@ -1157,7 +1176,7 @@ export default function Cart() {
 
       {/* ── ZOMATO / SWIGGY STYLE DIRECT DYNAMIC UPI MODAL ── */}
       <AnimatePresence>
-        {isUpiModalOpen && (
+        {hasOwnerUpi && isUpiModalOpen && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -1255,9 +1274,9 @@ export default function Cart() {
                 </div>
               ) : (
                 (() => {
-                  const rawUpi = tenantInfo?.settings?.upiId || '';
+                  const rawUpi = (tenantInfo?.settings?.upiId || tenantInfo?.upiId || localStorage.getItem('tenant_upi_id') || '').trim();
                   const isEmail = rawUpi.endsWith('@gmail.com') || rawUpi.endsWith('@yahoo.com');
-                  const cleanUpiId = (!isEmail && rawUpi) ? rawUpi : '9351862675@paytm';
+                  const cleanUpiId = (!isEmail && rawUpi && rawUpi.includes('@')) ? rawUpi : '';
                   const payeeName = tenantInfo?.settings?.upiPayeeName || tenantInfo?.name || 'Cafee';
                   const upiUri = buildUpiUri({
                     upiId: cleanUpiId,
