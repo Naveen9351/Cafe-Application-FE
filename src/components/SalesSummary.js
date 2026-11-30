@@ -740,18 +740,18 @@ export default function SalesSummary() {
                           transition={{ duration: 0.22, delay: Math.min(groupIdx * 0.025, 0.35) }}
                           style={{ background: '#f8fafc', borderTop: '1px solid #e2e8f0', borderBottom: '1px solid #e2e8f0' }}
                         >
-                          <td colSpan={6} style={{ padding: '8px 16px', fontWeight: 800, color: '#0f172a', fontSize: '0.8rem' }}>
+                          <td colSpan={6} style={{ padding: '8px 16px', fontWeight: 500, color: '#0f172a', fontSize: '0.8rem' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                 <Calendar size={14} color="#2563eb" />
                                 {formatDisplayDate(group.dateKey)}
-                                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#64748b', marginLeft: '4px' }}>
+                                <span style={{ fontSize: '0.72rem', fontWeight: 450, color: '#64748b', marginLeft: '4px' }}>
                                   ({group.items.length} {group.items.length === 1 ? 'Item' : 'Items'})
                                 </span>
                               </span>
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '12px', fontSize: '0.75rem' }}>
-                                <span style={{ color: '#2563eb', fontWeight: 700 }}>×{group.totalQty} Units</span>
-                                <span style={{ color: '#0f172a', fontWeight: 800 }}>{formatCurrency(Math.round(group.totalSales))}</span>
+                                <span style={{ color: '#2563eb', fontWeight: 500 }}>×{group.totalQty} Units</span>
+                                <span style={{ color: '#0f172a', fontWeight: 500 }}>{formatCurrency(Math.round(group.totalSales))}</span>
                               </span>
                             </div>
                           </td>
@@ -766,13 +766,13 @@ export default function SalesSummary() {
                               transition={{ duration: 0.22, delay: Math.min(itemIdx * 0.025, 0.4) }}
                               className={styles.tr}
                             >
-                              <td className={styles.td} style={{ fontWeight: 700, color: '#1e293b', paddingLeft: '28px' }}>
+                              <td className={styles.td} style={{ fontWeight: 450, color: '#1e293b', paddingLeft: '28px' }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                   <span>{row.name}</span>
                                   {row.variant && (
                                     <span style={{
                                       fontSize: '0.68rem',
-                                      fontWeight: 700,
+                                      fontWeight: 500,
                                       padding: '1px 6px',
                                       borderRadius: '5px',
                                       background: '#eef2ff',
@@ -789,7 +789,7 @@ export default function SalesSummary() {
                                   padding: '2px 8px',
                                   borderRadius: '6px',
                                   fontSize: '0.72rem',
-                                  fontWeight: 600,
+                                  fontWeight: 450,
                                   background: '#f1f5f9',
                                   color: '#475569'
                                 }}>
@@ -802,7 +802,7 @@ export default function SalesSummary() {
                                   padding: '2px 9px',
                                   borderRadius: '100px',
                                   fontSize: '0.74rem',
-                                  fontWeight: 800,
+                                  fontWeight: 500,
                                   background: '#eff6ff',
                                   color: '#2563eb'
                                 }}>
@@ -812,7 +812,7 @@ export default function SalesSummary() {
                               <td className={styles.td} style={{ textAlign: 'right', color: '#64748b' }}>
                                 {formatCurrency(Math.round(row.unitPrice || 0))}
                               </td>
-                              <td className={styles.td} style={{ textAlign: 'right', fontWeight: 800, color: '#0f172a', paddingRight: '20px' }}>
+                              <td className={styles.td} style={{ textAlign: 'right', fontWeight: 450, color: '#0f172a', paddingRight: '20px' }}>
                                 {formatCurrency(Math.round(row.totalSales || 0))}
                               </td>
                               <td className={styles.td} style={{ textAlign: 'center', paddingRight: '16px' }}>
@@ -841,13 +841,13 @@ export default function SalesSummary() {
                     transition={{ duration: 0.22, delay: Math.min(idx * 0.025, 0.4) }}
                     className={styles.tr}
                   >
-                    <td className={styles.td} style={{ fontWeight: 700, color: '#1e293b', paddingLeft: '16px' }}>
+                    <td className={styles.td} style={{ fontWeight: 450, color: '#1e293b', paddingLeft: '16px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         <span>{row.name}</span>
                         {row.variant && (
                           <span style={{
                             fontSize: '0.68rem',
-                            fontWeight: 700,
+                            fontWeight: 500,
                             padding: '1px 6px',
                             borderRadius: '5px',
                             background: '#eef2ff',
@@ -864,14 +864,14 @@ export default function SalesSummary() {
                         padding: '2px 8px',
                         borderRadius: '6px',
                         fontSize: '0.72rem',
-                        fontWeight: 600,
+                        fontWeight: 450,
                         background: '#f1f5f9',
                         color: '#475569'
                       }}>
                         {row.category || 'General'}
                       </span>
                     </td>
-                    <td className={styles.td} style={{ textAlign: 'center', fontWeight: 700, color: '#475569', fontSize: '0.75rem' }}>
+                    <td className={styles.td} style={{ textAlign: 'center', fontWeight: 450, color: '#475569', fontSize: '0.75rem' }}>
                       {(row.datesSold || []).length || 1} {((row.datesSold || []).length || 1) === 1 ? 'Day' : 'Days'}
                     </td>
                     <td className={styles.td} style={{ textAlign: 'center' }}>
@@ -880,7 +880,7 @@ export default function SalesSummary() {
                         padding: '2px 9px',
                         borderRadius: '100px',
                         fontSize: '0.74rem',
-                        fontWeight: 800,
+                        fontWeight: 500,
                         background: '#eff6ff',
                         color: '#2563eb'
                       }}>
@@ -890,7 +890,7 @@ export default function SalesSummary() {
                     <td className={styles.td} style={{ textAlign: 'right', color: '#64748b' }}>
                       {formatCurrency(Math.round(row.unitPrice || 0))}
                     </td>
-                    <td className={styles.td} style={{ textAlign: 'right', fontWeight: 800, color: '#0f172a', paddingRight: '20px' }}>
+                    <td className={styles.td} style={{ textAlign: 'right', fontWeight: 450, color: '#0f172a', paddingRight: '20px' }}>
                       {formatCurrency(Math.round(row.totalSales || 0))}
                     </td>
                     <td className={styles.td} style={{ textAlign: 'center', paddingRight: '16px' }}>

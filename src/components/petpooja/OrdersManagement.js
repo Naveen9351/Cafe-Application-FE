@@ -512,6 +512,61 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     return filteredOrders.slice(start, start + ordersPageSize);
   }, [isServerPaginated, localOrders, filteredOrders, ordersPage, ordersPageSize]);
 
+  // Group paginated orders by dateKey for date-wise table display
+  const paginatedGroupedOrders = useMemo(() => {
+    const groups = [];
+    const groupMap = new Map();
+
+    paginatedOrders.forEach(ord => {
+      const d = ord.createdAt ? new Date(ord.createdAt) : new Date();
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const dateKey = `${year}-${month}-${day}`;
+
+      const now = new Date();
+      const isToday = d.toDateString() === now.toDateString();
+      const yesterday = new Date();
+      yesterday.setDate(now.getDate() - 1);
+      const isYesterday = d.toDateString() === yesterday.toDateString();
+
+      let formattedLabel = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+      if (isToday) {
+        formattedLabel = `${formattedLabel} (Today)`;
+      } else if (isYesterday) {
+        formattedLabel = `${formattedLabel} (Yesterday)`;
+      }
+
+      if (!groupMap.has(dateKey)) {
+        const newGroup = {
+          dateKey,
+          label: formattedLabel,
+          orders: [],
+          totalRevenue: 0
+        };
+        groupMap.set(dateKey, newGroup);
+        groups.push(newGroup);
+      }
+
+      const grp = groupMap.get(dateKey);
+      grp.orders.push(ord);
+
+      const itemsSum = (ord.items || []).reduce((s, it) => s + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0);
+      const ordTax = Number(ord.taxAmount) || 0;
+      const ordDiscount = Number(ord.discountAmount) || 0;
+      const rawTotal = Number(ord.totalAmount ?? ord.total ?? ord.finalAmount ?? 0);
+      const total = (rawTotal > 0 && Math.abs(rawTotal - (itemsSum - ordDiscount + ordTax)) <= 1)
+        ? rawTotal
+        : (itemsSum > 0 ? Math.max(0, itemsSum - ordDiscount + ordTax) : rawTotal);
+
+      if (ord.status !== 'cancelled') {
+        grp.totalRevenue += total;
+      }
+    });
+
+    return groups;
+  }, [paginatedOrders]);
+
   const activeFilterCount = (search.trim() ? 1 : 0) +
     (paymentFilter !== 'all' ? 1 : 0) +
     (statusFilter !== 'all' ? 1 : 0) +
@@ -964,7 +1019,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                   <td colSpan={8}>
                     <div className={styles.emptyState}>
                       <ShoppingBag size={34} strokeWidth={1.5} />
-                      <p style={{ margin: 0, fontWeight: '700', color: '#64748b' }}>
+                      <p style={{ margin: 0, fontWeight: 500, color: '#64748b' }}>
                         No orders match your selected filter criteria.
                       </p>
                       {hasActiveFilters && (
@@ -976,168 +1031,203 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                   </td>
                 </tr>
               ) : (
-                paginatedOrders.map((ord, idx) => {
-                  const custName = ord.customerName || ord.customerDetails?.name || 'Guest Diner';
-                  const custPhone = ord.customerPhone || ord.customerDetails?.phone;
-                  const hasPhone = custPhone && custPhone !== '';
-                  const orderNum = ord.orderNumber || ord._id?.slice(-5) || 'ORD';
-                  const itemsCalculatedSum = (ord.items || []).reduce((s, it) => s + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0);
-                  const ordTax = Number(ord.taxAmount) || 0;
-                  const ordDiscount = Number(ord.discountAmount) || 0;
-                  const rawTotal = Number(ord.totalAmount ?? ord.total ?? ord.finalAmount ?? 0);
-                  const total = (rawTotal > 0 && Math.abs(rawTotal - (itemsCalculatedSum - ordDiscount + ordTax)) <= 1)
-                    ? rawTotal
-                    : (itemsCalculatedSum > 0 ? Math.max(0, itemsCalculatedSum - ordDiscount + ordTax) : rawTotal);
-                  const itemsCount = ord.items?.reduce((s, it) => s + (Number(it.quantity) || 1), 0) || ord.items?.length || 1;
-                  const firstItem = ord.items?.[0]?.name || ord.items?.[0]?.item?.name || 'Item';
-                  const channel = (ord.orderType || ord.channel || 'dine-in').toLowerCase();
-                  const status = (ord.status || 'pending').toLowerCase();
-                  const payStatus = (ord.paymentStatus || 'unpaid').toLowerCase();
-                  const isSelected = selectedOrder?._id === ord._id;
-
+                paginatedGroupedOrders.map((group, groupIdx) => {
                   return (
-                    <motion.tr
-                      key={ord._id}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.22, delay: Math.min(idx * 0.03, 0.3) }}
-                      className={`${styles.trHover} ${isSelected ? styles.trActive : ''}`}
-                      style={status === 'cancelled' ? { backgroundColor: 'rgba(254, 242, 242, 0.45)', cursor: 'default' } : {}}
-                      onClick={() => {
-                        if (status === 'cancelled') return;
-                        setSelectedOrder(ord);
-                      }}
-                    >
-                      {/* Order # & Token in SINGLE LINE */}
-                      <td className={styles.td}>
-                        <div className={styles.orderIdSingleLine}>
-                          <span className={styles.orderNumberText}>#{orderNum}</span>
-                          {ord.tokenNumber && (
-                            <span className={styles.tokenBadge}>T#{ord.tokenNumber}</span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Table No / Channel */}
-                      <td className={styles.td}>
-                        {channel.includes('dine') ? (
-                          <span className={`${styles.channelPill} ${styles.channelDineIn}`}>
-                            Table {ord.tableNumber || ord.table || '1'}
-                          </span>
-                        ) : channel.includes('takeaway') ? (
-                          <span className={`${styles.channelPill} ${styles.channelTakeaway}`}>
-                            Takeaway
-                          </span>
-                        ) : channel.includes('delivery') ? (
-                          <span className={`${styles.channelPill} ${styles.channelDelivery}`}>
-                            Delivery
-                          </span>
-                        ) : (
-                          <span className={`${styles.channelPill} ${styles.channelQr}`}>
-                            QR Order
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Customer Name */}
-                      <td className={styles.td}>
-                        <span className={styles.nameRow} style={{ fontWeight: 600, color: '#0f172a' }}>{custName}</span>
-                      </td>
-
-                      {/* Customer Phone */}
-                      <td className={styles.td}>
-                        {custPhone && custPhone !== 'Not Provided' ? (
-                          <span style={{ fontSize: '0.8rem', color: '#334155', fontWeight: 500, fontFamily: 'monospace' }}>
-                            {custPhone}
-                          </span>
-                        ) : (
-                          <span style={{ color: '#cbd5e1', fontSize: '0.9rem' }}>—</span>
-                        )}
-                      </td>
-
-                      {/* Payment & Status */}
-                      <td className={styles.td}>
-                        {status === 'cancelled' ? (
-                          <span className={styles.paymentCancelled}>
-                            <XCircle size={11} />
-                            <span>Cancelled</span>
-                          </span>
-                        ) : (payStatus === 'paid' || ord.isPaid) ? (() => {
-                          const rawM = String(ord.paymentMethod || ord.items?.find(it => it.itemPaymentMethod)?.itemPaymentMethod || '').toLowerCase();
-                          let badgeClass = styles.paymentPaidUpi;
-                          let label = 'UPI';
-
-                          if (rawM.includes('upi') || rawM.includes('gpay') || rawM.includes('qr') || rawM.includes('phonepe') || rawM.includes('paytm') || rawM.includes('online')) {
-                            badgeClass = styles.paymentPaidUpi;
-                            label = 'UPI';
-                          } else if (rawM.includes('card') || rawM.includes('debit') || rawM.includes('credit')) {
-                            badgeClass = styles.paymentPaidCard;
-                            label = 'Card';
-                          } else if (rawM.includes('khata') || rawM.includes('borrow') || rawM.includes('ledger')) {
-                            badgeClass = styles.paymentPaidKhata;
-                            label = 'Khata';
-                          } else {
-                            badgeClass = styles.paymentPaidCash;
-                            label = 'Cash';
-                          }
-
-                          return (
-                            <span className={badgeClass}>
-                              <CheckCircle2 size={11} />
-                              <span>Paid • {label}</span>
+                    <React.Fragment key={group.dateKey}>
+                      {/* Date Group Header Row (Item Summary Style) */}
+                      <tr
+                        style={{
+                          background: '#f8fafc',
+                          borderTop: '1px solid #e2e8f0',
+                          borderBottom: '1px solid #e2e8f0'
+                        }}
+                      >
+                        <td colSpan={8} style={{ padding: '8px 16px', color: '#0f172a', fontSize: '0.8rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              <Calendar size={14} color="#2563eb" />
+                              <span style={{ fontWeight: 500, color: '#0f172a' }}>{group.label}</span>
+                              <span style={{ fontSize: '0.72rem', fontWeight: 400, color: '#64748b', marginLeft: '4px' }}>
+                                ({group.orders.length} {group.orders.length === 1 ? 'Order' : 'Orders'})
+                              </span>
                             </span>
-                          );
-                        })() : payStatus === 'khata' ? (
-                          <span className={styles.paymentPaidKhata}>
-                            <BookOpen size={11} />
-                            <span>Khata • Pending</span>
-                          </span>
-                        ) : payStatus === 'partial' ? (
-                          <span className={styles.paymentPaidCash}>
-                            <Clock size={11} />
-                            <span>Partial • ₹{ord.paidAmount || 0}</span>
-                          </span>
-                        ) : (
-                          <span className={styles.paymentUnpaid}>
-                            <Clock size={11} />
-                            <span>Unpaid</span>
-                          </span>
-                        )}
-                      </td>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '12px', fontSize: '0.75rem' }}>
+                              <span style={{ color: '#2563eb', fontWeight: 500 }}>
+                                {group.orders.length} {group.orders.length === 1 ? 'Order' : 'Orders'}
+                              </span>
+                              <span style={{ color: '#0f172a', fontWeight: 500 }}>
+                                {formatCurrency(Math.round(group.totalRevenue))}
+                              </span>
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
 
-                      {/* Date & Time */}
-                      <td className={styles.td} style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '500' }}>
-                        {formatDateTime(ord.createdAt)}
-                      </td>
+                      {group.orders.map((ord, idx) => {
+                        const custName = ord.customerName || ord.customerDetails?.name || 'Guest Diner';
+                        const custPhone = ord.customerPhone || ord.customerDetails?.phone;
+                        const hasPhone = custPhone && custPhone !== '';
+                        const orderNum = ord.orderNumber || ord._id?.slice(-5) || 'ORD';
+                        const itemsCalculatedSum = (ord.items || []).reduce((s, it) => s + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0);
+                        const ordTax = Number(ord.taxAmount) || 0;
+                        const ordDiscount = Number(ord.discountAmount) || 0;
+                        const rawTotal = Number(ord.totalAmount ?? ord.total ?? ord.finalAmount ?? 0);
+                        const total = (rawTotal > 0 && Math.abs(rawTotal - (itemsCalculatedSum - ordDiscount + ordTax)) <= 1)
+                          ? rawTotal
+                          : (itemsCalculatedSum > 0 ? Math.max(0, itemsCalculatedSum - ordDiscount + ordTax) : rawTotal);
+                        const itemsCount = ord.items?.reduce((s, it) => s + (Number(it.quantity) || 1), 0) || ord.items?.length || 1;
+                        const firstItem = ord.items?.[0]?.name || ord.items?.[0]?.item?.name || 'Item';
+                        const channel = (ord.orderType || ord.channel || 'dine-in').toLowerCase();
+                        const status = (ord.status || 'pending').toLowerCase();
+                        const payStatus = (ord.paymentStatus || 'unpaid').toLowerCase();
+                        const isSelected = selectedOrder?._id === ord._id;
 
-                      {/* Total Amount */}
-                      <td className={styles.td}>
-                        <span
-                          className={styles.amountText}
-                          style={{
-                            color: status === 'cancelled' ? '#dc2626' : ((status === 'completed' || status === 'served') ? '#059669' : '#0f172a'),
-                            textDecoration: status === 'cancelled' ? 'line-through' : 'none',
-                            fontWeight: 700
-                          }}
-                        >
-                          {formatCurrency(total)}
-                        </span>
-                      </td>
+                        return (
+                          <motion.tr
+                            key={ord._id}
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.2, delay: Math.min(idx * 0.025, 0.3) }}
+                            className={`${styles.trHover} ${isSelected ? styles.trActive : ''}`}
+                            style={status === 'cancelled' ? { backgroundColor: 'rgba(254, 242, 242, 0.45)', cursor: 'default' } : {}}
+                            onClick={() => {
+                              if (status === 'cancelled') return;
+                              setSelectedOrder(ord);
+                            }}
+                          >
+                            {/* Order # & Token in SINGLE LINE */}
+                            <td className={styles.td}>
+                              <div className={styles.orderIdSingleLine}>
+                                <span className={styles.orderNumberText}>#{orderNum}</span>
+                                {ord.tokenNumber && (
+                                  <span className={styles.tokenBadge}>T#{ord.tokenNumber}</span>
+                                )}
+                              </div>
+                            </td>
 
-                      {/* Actions */}
-                      <td className={styles.td} style={{ textAlign: 'center' }}>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedOrder(ord);
-                          }}
-                          className={styles.actionBtn}
-                        >
-                          <Eye size={12} />
-                          <span>View Bill</span>
-                        </button>
-                      </td>
-                    </motion.tr>
+                            {/* Table No / Channel */}
+                            <td className={styles.td}>
+                              {channel.includes('dine') ? (
+                                <span className={`${styles.channelPill} ${styles.channelDineIn}`}>
+                                  Table {ord.tableNumber || ord.table || '1'}
+                                </span>
+                              ) : channel.includes('takeaway') ? (
+                                <span className={`${styles.channelPill} ${styles.channelTakeaway}`}>
+                                  Takeaway
+                                </span>
+                              ) : channel.includes('delivery') ? (
+                                <span className={`${styles.channelPill} ${styles.channelDelivery}`}>
+                                  Delivery
+                                </span>
+                              ) : (
+                                <span className={`${styles.channelPill} ${styles.channelQr}`}>
+                                  QR Order
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Customer Name */}
+                            <td className={styles.td}>
+                              <span className={styles.nameRow} style={{ fontWeight: 450, color: '#0f172a' }}>{custName}</span>
+                            </td>
+
+                            {/* Customer Phone */}
+                            <td className={styles.td}>
+                              {custPhone && custPhone !== 'Not Provided' ? (
+                                <span style={{ fontSize: '0.8rem', color: '#334155', fontWeight: 450, fontFamily: 'monospace' }}>
+                                  {custPhone}
+                                </span>
+                              ) : (
+                                <span style={{ color: '#cbd5e1', fontSize: '0.9rem' }}>—</span>
+                              )}
+                            </td>
+
+                            {/* Payment & Status */}
+                            <td className={styles.td}>
+                              {status === 'cancelled' ? (
+                                <span className={styles.paymentCancelled}>
+                                  <XCircle size={11} />
+                                  <span>Cancelled</span>
+                                </span>
+                              ) : (payStatus === 'paid' || ord.isPaid) ? (() => {
+                                const rawM = String(ord.paymentMethod || ord.items?.find(it => it.itemPaymentMethod)?.itemPaymentMethod || '').toLowerCase();
+                                let badgeClass = styles.paymentPaidUpi;
+                                let label = 'UPI';
+
+                                if (rawM.includes('upi') || rawM.includes('gpay') || rawM.includes('qr') || rawM.includes('phonepe') || rawM.includes('paytm') || rawM.includes('online')) {
+                                  badgeClass = styles.paymentPaidUpi;
+                                  label = 'UPI';
+                                } else if (rawM.includes('card') || rawM.includes('debit') || rawM.includes('credit')) {
+                                  badgeClass = styles.paymentPaidCard;
+                                  label = 'Card';
+                                } else if (rawM.includes('khata') || rawM.includes('borrow') || rawM.includes('ledger')) {
+                                  badgeClass = styles.paymentPaidKhata;
+                                  label = 'Khata';
+                                } else {
+                                  badgeClass = styles.paymentPaidCash;
+                                  label = 'Cash';
+                                }
+
+                                return (
+                                  <span className={badgeClass}>
+                                    <CheckCircle2 size={11} />
+                                    <span>Paid • {label}</span>
+                                  </span>
+                                );
+                              })() : payStatus === 'khata' ? (
+                                <span className={styles.paymentPaidKhata}>
+                                  <BookOpen size={11} />
+                                  <span>Khata • Pending</span>
+                                </span>
+                              ) : payStatus === 'partial' ? (
+                                <span className={styles.paymentPaidCash}>
+                                  <Clock size={11} />
+                                  <span>Partial • ₹{ord.paidAmount || 0}</span>
+                                </span>
+                              ) : (
+                                <span className={styles.paymentUnpaid}>
+                                  <Clock size={11} />
+                                  <span>Unpaid</span>
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Date & Time */}
+                            <td className={styles.td} style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: '450' }}>
+                              {formatDateTime(ord.createdAt)}
+                            </td>
+
+                            {/* Total Amount */}
+                            <td className={styles.td}>
+                              <span
+                                className={styles.amountText}
+                                style={{
+                                  color: status === 'cancelled' ? '#dc2626' : ((status === 'completed' || status === 'served') ? '#059669' : '#0f172a'),
+                                  textDecoration: status === 'cancelled' ? 'line-through' : 'none',
+                                  fontWeight: 450
+                                }}
+                              >
+                                {formatCurrency(total)}
+                              </span>
+                            </td>
+
+                            {/* Actions */}
+                            <td className={styles.td} style={{ textAlign: 'center' }}>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedOrder(ord);
+                                }}
+                                className={styles.actionBtn}
+                              >
+                                <Eye size={12} />
+                                <span>View Bill</span>
+                              </button>
+                            </td>
+                          </motion.tr>
+                        );
+                      })}
+                    </React.Fragment>
                   );
                 })
               )}

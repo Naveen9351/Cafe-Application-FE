@@ -804,7 +804,7 @@
 
 .orderNumberText {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-weight: 600;
+  font-weight: 500;
   color: #0f172a;
   font-size: 0.8125rem;
   display: flex;
@@ -1056,7 +1056,7 @@
 
 /* Amount & Action Button */
 .amountText {
-  font-weight: 600;
+  font-weight: 500;
   color: #0f172a;
   font-size: 0.82rem;
   letter-spacing: -0.01em;
