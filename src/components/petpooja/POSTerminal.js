@@ -22,6 +22,7 @@ const toast = {
 };
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { getValidFoodImage, getCustomerFirstName } from '../AdminPanel';
 import styles from './POSTerminal.module.css';
 import { API_URL as API } from '../../config/api';
@@ -29,6 +30,7 @@ import { playOrderChime, isAudioMuted, setAudioMuted } from '../../utils/audioCh
 import { printOrderBill } from '../../utils/billPrinter';
 import { openWhatsappBill } from '../../utils/whatsappBillSender';
 import WhatsAppConnectModal from '../WhatsAppConnectModal';
+import CancelDispositionModal from '../inventory/CancelDispositionModal';
 import { hasModuleAccess, MODULE_KEYS } from '../../config/subscriptionPlans';
 import { GPayIcon, PhonePeIcon, PaytmIcon, BhimIcon, buildUpiUri } from '../common/UpiBrandLogos';
 
@@ -162,6 +164,53 @@ export default function POSTerminal({
   const [cart, setCart] = useState(initialDraft);
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [dishSearch, setDishSearch] = useState('');
+  const { socket } = useAuth();
+  const [lowStockAlerts, setLowStockAlerts] = useState([]);
+  const [stockAvail, setStockAvail] = useState({});
+  const [posPendingCancel, setPosPendingCancel] = useState(null); // { type: 'cancel_order' | 'item_disposition', order, itemIndex, delta }
+  const [isPosCancelSubmitting, setIsPosCancelSubmitting] = useState(false);
+
+  const ordersStatusSig = useMemo(
+    () => (orders || []).slice(0, 60).map(o => `${o._id}:${o.status}`).join('|'),
+    [orders]
+  );
+
+  const refreshPosInventoryState = useCallback(() => {
+    const token = localStorage.getItem('token');
+    const effTenant = tenantId || tenantInfo?._id || localStorage.getItem('tenantId');
+    if (token) {
+      axios.get(`${API}/inventory?status=attention`, { headers: { 'x-auth-token': token } })
+        .then(res => setLowStockAlerts((res.data?.items || []).slice(0, 5)))
+        .catch(() => {});
+    }
+    if (effTenant) {
+      axios.get(`${API}/inventory/availability?tenantId=${effTenant}`)
+        .then(res => setStockAvail(res.data?.items || {}))
+        .catch(() => {});
+    }
+  }, [tenantId, tenantInfo?._id]);
+
+  useEffect(() => {
+    refreshPosInventoryState();
+  }, [refreshPosInventoryState, ordersStatusSig]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onStockEvent = (payload) => {
+      if (payload?.availability) {
+        setStockAvail(payload.availability);
+      }
+      refreshPosInventoryState();
+    };
+    socket.on('stock:availability_changed', onStockEvent);
+    socket.on('stock:zero_locked', onStockEvent);
+    socket.on('stock:restored', onStockEvent);
+    return () => {
+      socket.off('stock:availability_changed', onStockEvent);
+      socket.off('stock:zero_locked', onStockEvent);
+      socket.off('stock:restored', onStockEvent);
+    };
+  }, [socket, refreshPosInventoryState]);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('Cash');
@@ -1293,8 +1342,19 @@ export default function POSTerminal({
     });
   }, [menuItems, selectedCategory, dishSearch, isOpenItemModeEnabled]);
 
+  const getItemStockLocked = (item) => Boolean(
+    item?.isStockOut ||
+    stockAvail[item?._id]?.isOutOfStock ||
+    item?.available === false ||
+    item?.isAvailable === false
+  );
+
   // Cart operations
   const handleQuickAdd = (item) => {
+    if (getItemStockLocked(item)) {
+      toast.error(`${item.name} is currently Sold Out`);
+      return;
+    }
     if ((item.variants && item.variants.length > 0) || (item.addons && item.addons.length > 0)) {
       setCustomizingItem(item);
       setSelectedVariant(item.variants && item.variants.length > 0 ? item.variants[0] : null);
@@ -1381,43 +1441,45 @@ export default function POSTerminal({
     setCart(newCart);
   };
 
-  // Update existing active order item (inline quantity adjustment / delete)
+  // Update existing active order item (inline quantity adjustment / disposition)
   const handleUpdateExistingOrderItem = async (orderId, itemIndex, delta) => {
     const order = currentTableOrders.find(o => o._id === orderId);
     if (!order) return;
     const newItems = [...(order.items || [])];
     if (!newItems[itemIndex]) return;
 
-    const currentQty = Number(newItems[itemIndex].quantity) || 1;
+    const targetItem = newItems[itemIndex];
+    const currentQty = Number(targetItem.quantity) || 1;
     const updatedQty = currentQty + delta;
+
+    // Never allow silent deletion of an order or reduction of an already-deducted KOT item
+    if (delta < 0 && (updatedQty <= 0 && newItems.length === 1)) {
+      setPosPendingCancel({ type: 'cancel_order', order });
+      return;
+    }
+    if (delta < 0 && targetItem.inventoryDeducted) {
+      setPosPendingCancel({ type: 'item_disposition', order, itemIndex, delta });
+      return;
+    }
 
     if (updatedQty <= 0) {
       newItems.splice(itemIndex, 1);
     } else {
-      newItems[itemIndex] = {
-        ...newItems[itemIndex],
-        quantity: updatedQty
-      };
+      newItems[itemIndex] = { ...targetItem, quantity: updatedQty };
     }
 
     const newTotal = newItems.reduce((sum, it) => sum + ((Number(it.price) || 0) * (it.quantity || 1)), 0);
     const token = localStorage.getItem('token');
 
     try {
-      if (newItems.length === 0) {
-        await axios.delete(`${API}/orders/${orderId}`, {
-          headers: token ? { 'x-auth-token': token } : {}
-        });
-      } else {
-        const res = await axios.put(`${API}/orders/${orderId}`, {
-          items: newItems,
-          total: newTotal,
-          totalAmount: newTotal,
-          subTotal: newTotal
-        }, {
-          headers: token ? { 'x-auth-token': token } : {}
-        });
-      }
+      await axios.put(`${API}/orders/${orderId}`, {
+        items: newItems,
+        total: newTotal,
+        totalAmount: newTotal,
+        subTotal: newTotal
+      }, {
+        headers: token ? { 'x-auth-token': token } : {}
+      });
       if (onRefreshOrders) onRefreshOrders();
       if (onOrderPlaced) onOrderPlaced({ tableNumber, _refreshAll: true });
       if (onOrderCreated) onOrderCreated({ tableNumber, _refreshAll: true });
@@ -1427,39 +1489,81 @@ export default function POSTerminal({
     }
   };
 
-  // Remove existing unpaid order item directly
+  // Remove existing unpaid order item with Restore vs Wastage check
   const handleRemoveExistingOrderItem = async (orderId, itemIndex) => {
     const order = currentTableOrders.find(o => o._id === orderId);
     if (!order) return;
-    const newItems = [...(order.items || [])];
-    if (!newItems[itemIndex]) return;
+    const targetItem = (order.items || [])[itemIndex];
+    if (!targetItem) return;
 
-    const removedItemName = newItems[itemIndex].name || 'Item';
+    if ((order.items || []).length <= 1) {
+      setPosPendingCancel({ type: 'cancel_order', order });
+      return;
+    }
+    if (targetItem.inventoryDeducted) {
+      setPosPendingCancel({ type: 'item_disposition', order, itemIndex, delta: -Number(targetItem.quantity || 1) });
+      return;
+    }
+
+    const newItems = [...(order.items || [])];
     newItems.splice(itemIndex, 1);
     const newTotal = newItems.reduce((sum, it) => sum + ((Number(it.price) || 0) * (it.quantity || 1)), 0);
     const token = localStorage.getItem('token');
 
     try {
-      if (newItems.length === 0) {
-        await axios.delete(`${API}/orders/${orderId}`, {
-          headers: token ? { 'x-auth-token': token } : {}
-        });
-      } else {
-        await axios.put(`${API}/orders/${orderId}`, {
-          items: newItems,
-          total: newTotal,
-          totalAmount: newTotal,
-          subTotal: newTotal
-        }, {
-          headers: token ? { 'x-auth-token': token } : {}
-        });
-      }
+      await axios.put(`${API}/orders/${orderId}`, {
+        items: newItems,
+        total: newTotal,
+        totalAmount: newTotal,
+        subTotal: newTotal
+      }, {
+        headers: token ? { 'x-auth-token': token } : {}
+      });
       if (onRefreshOrders) onRefreshOrders();
       if (onOrderPlaced) onOrderPlaced({ tableNumber, _refreshAll: true });
       if (onOrderCreated) onOrderCreated({ tableNumber, _refreshAll: true });
     } catch (err) {
       console.error('Remove item error:', err);
       toast.error('Failed to remove item');
+    }
+  };
+
+  const handleConfirmPosCancelDisposition = async ({ itemDispositions, reason }) => {
+    if (!posPendingCancel) return;
+    setIsPosCancelSubmitting(true);
+    const token = localStorage.getItem('token');
+    try {
+      if (posPendingCancel.type === 'cancel_order') {
+        await axios.put(`${API}/orders/${posPendingCancel.order._id}/cancel`, {
+          itemDispositions,
+          reason
+        }, { headers: token ? { 'x-auth-token': token } : {} });
+      } else {
+        const { order, itemIndex, delta } = posPendingCancel;
+        const newItems = [...(order.items || [])];
+        const target = newItems[itemIndex];
+        const updatedQty = (Number(target.quantity) || 1) + delta;
+        if (updatedQty <= 0) newItems.splice(itemIndex, 1);
+        else newItems[itemIndex] = { ...target, quantity: updatedQty };
+
+        const newTotal = newItems.reduce((sum, it) => sum + ((Number(it.price) || 0) * (it.quantity || 1)), 0);
+        const chosen = itemDispositions?.[0]?.action || 'WASTAGE';
+        await axios.put(`${API}/orders/${order._id}`, {
+          items: newItems,
+          total: newTotal,
+          totalAmount: newTotal,
+          subTotal: newTotal,
+          removedItemDisposition: { action: chosen, reason }
+        }, { headers: token ? { 'x-auth-token': token } : {} });
+      }
+      setPosPendingCancel(null);
+      if (onRefreshOrders) onRefreshOrders();
+      if (onOrderPlaced) onOrderPlaced({ tableNumber, _refreshAll: true });
+      if (onOrderCreated) onOrderCreated({ tableNumber, _refreshAll: true });
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Action failed');
+    } finally {
+      setIsPosCancelSubmitting(false);
     }
   };
 
@@ -2339,6 +2443,36 @@ export default function POSTerminal({
 
   return (
     <div className={styles.terminalWrapper}>
+      {/* POS Top Low-Stock Warning Ribbon */}
+      {lowStockAlerts.length > 0 && (
+        <div style={{
+          background: '#fffbeb',
+          borderBottom: '1px solid #fde68a',
+          padding: '6px 14px',
+          fontSize: '12px',
+          fontWeight: 600,
+          color: '#92400e',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          flexWrap: 'wrap'
+        }}>
+          <span>⚠️ Low / Out Stock:</span>
+          {lowStockAlerts.map((it, i) => (
+            <span key={it._id || i} style={{
+              background: it.stockStatus === 'out_of_stock' ? '#fef2f2' : '#ffffff',
+              color: it.stockStatus === 'out_of_stock' ? '#dc2626' : '#b45309',
+              border: `1px solid ${it.stockStatus === 'out_of_stock' ? '#fecaca' : '#fcd34d'}`,
+              padding: '1px 8px',
+              borderRadius: '999px',
+              fontSize: '11px',
+              fontWeight: 700
+            }}>
+              {it.itemName} ({it.dualUnit?.purchaseLabel || `${it.currentStock} ${it.baseUnit}`})
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* ========================================================= */}
       {/* 1. FLOOR & TABLES MATRIX VIEW (Dine-in only)               */}
@@ -3518,6 +3652,7 @@ export default function POSTerminal({
                       const cartQty = cart
                         .filter(c => c.id === item._id || c._id === item._id || c.name === item.name)
                         .reduce((sum, c) => sum + (c.quantity || 1), 0);
+                      const isStockLocked = getItemStockLocked(item);
 
                       return (
                         <motion.div
@@ -3526,7 +3661,14 @@ export default function POSTerminal({
                           animate={{ opacity: 1, y: 0, scale: 1 }}
                           transition={{ duration: 0.22, delay: Math.min(idx * 0.025, 0.3) }}
                           className={`${styles.dishCard} ${cartQty > 0 ? styles.dishCardInCart : ''}`}
-                          onClick={() => handleQuickAdd(item)}
+                          style={isStockLocked ? { opacity: 0.5, cursor: 'not-allowed', filter: 'grayscale(0.5)' } : {}}
+                          onClick={() => {
+                            if (isStockLocked) {
+                              toast.error(`${item.name} is currently Sold Out`);
+                              return;
+                            }
+                            handleQuickAdd(item);
+                          }}
                         >
                           <div className={styles.dishImgWrap}>
                             <img
@@ -3541,6 +3683,23 @@ export default function POSTerminal({
                             <div className={item.isVeg ? styles.vegBadge : styles.nonVegBadge}>
                               <div className={item.isVeg ? styles.vegDot : styles.nonVegDot} />
                             </div>
+                            {isStockLocked && (
+                              <div style={{
+                                position: 'absolute',
+                                top: 6,
+                                right: 6,
+                                background: '#dc2626',
+                                color: '#ffffff',
+                                fontSize: '9px',
+                                fontWeight: 800,
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                letterSpacing: '0.4px',
+                                zIndex: 3
+                              }}>
+                                SOLD OUT
+                              </div>
+                            )}
                             {(item.isOpenMenu || item.isPosOnly) && (
                               <div style={{
                                 position: 'absolute',
@@ -3600,9 +3759,10 @@ export default function POSTerminal({
                                 <span className={styles.dishStepperQty}>{cartQty}</span>
                                 <button
                                   type="button"
+                                  disabled={isStockLocked}
                                   className={styles.dishStepperBtn}
                                   onClick={(e) => { e.stopPropagation(); handleQuickAdd(item); }}
-                                  title="Increase quantity"
+                                  title={isStockLocked ? 'Sold Out' : 'Increase quantity'}
                                 >
                                   <Plus size={11} />
                                 </button>
@@ -3610,9 +3770,11 @@ export default function POSTerminal({
                             ) : (
                               <button
                                 type="button"
+                                disabled={isStockLocked}
                                 className={styles.dishAddBtn}
                                 onClick={(e) => { e.stopPropagation(); handleQuickAdd(item); }}
-                                title="Add to order"
+                                title={isStockLocked ? 'Sold Out' : 'Add to order'}
+                                style={isStockLocked ? { opacity: 0.45, cursor: 'not-allowed', background: '#94a3b8' } : undefined}
                               >
                                 <Plus size={13} />
                               </button>
@@ -7326,6 +7488,23 @@ export default function POSTerminal({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <CancelDispositionModal
+        isOpen={Boolean(posPendingCancel)}
+        order={
+          posPendingCancel?.type === 'cancel_order'
+            ? posPendingCancel.order
+            : posPendingCancel
+              ? {
+                  ...posPendingCancel.order,
+                  items: [posPendingCancel.order.items?.[posPendingCancel.itemIndex]].filter(Boolean)
+                }
+              : null
+        }
+        onClose={() => setPosPendingCancel(null)}
+        onConfirm={handleConfirmPosCancelDisposition}
+        isSubmitting={isPosCancelSubmitting}
+      />
 
     </div>
   );

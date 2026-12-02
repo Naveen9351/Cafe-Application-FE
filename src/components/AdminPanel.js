@@ -8,7 +8,7 @@ import {
   ChefHat, Truck, UserCheck, Share2, Sparkles, Upload, ImagePlus, ImageIcon, Settings, Bell, HelpCircle, Volume2, Volume1, VolumeX, Play,
   TrendingDown, CheckSquare, Square, Download, Filter, Star, Clock, Check, ArrowUpRight, Flame, Layers,
   ChevronRight, ChevronLeft, RefreshCw, Smartphone, CreditCard, Calendar, Percent, DollarSign, AlertTriangle, CheckCircle2,
-  Activity, Zap, Eye, ArrowRight, ShieldCheck, Award, Users, Receipt, PieChart, Minus, BookOpen, Menu as MenuIcon, Globe, Banknote, Lock, MessageSquare, Printer
+  Activity, Zap, Eye, ArrowRight, ShieldCheck, Award, Users, Receipt, PieChart, Minus, BookOpen, Menu as MenuIcon, Globe, Banknote, Lock, MessageSquare, Printer, Package
 } from 'lucide-react';
 import { MODULE_KEYS, getEffectiveTenantModules, getModuleDef, hasModuleAccess } from '../config/subscriptionPlans';
 import toast, { Toaster, ToastBar } from 'react-hot-toast';
@@ -27,6 +27,10 @@ import StaffManager from './StaffManager';
 import ReportsSuite from './ReportsSuite';
 import SalesSummary from './SalesSummary';
 import KhataLedger from './KhataLedger';
+import InventoryMasterHub from './inventory/InventoryMasterHub';
+import WastageSpoilageHub from './inventory/WastageSpoilageHub';
+import MenuRecipeDrawerSection from './inventory/MenuRecipeDrawerSection';
+import CancelDispositionModal from './inventory/CancelDispositionModal';
 import SupportModal from './SupportModal';
 import CafeAICopilotChatbot, { KHUSHI_AVATAR_URL } from './CafeAICopilotChatbot';
 import { TableMatrixSkeleton, MetricsGridSkeleton, DishGridSkeleton, ShimmerBlock } from './common/SkeletonLoader';
@@ -327,6 +331,8 @@ export default function AdminPanel() {
     { id: 'kds', label: 'Live Orders', icon: ChefHat, permKey: 'access_live_orders', badge: true, requiredModule: MODULE_KEYS.LIVE_ORDERS_KDS },
     { id: 'orders', label: 'Orders', icon: ShoppingBag, permKey: 'access_orders', requiredModule: MODULE_KEYS.ORDERS_MANAGEMENT },
     { id: 'menu', label: 'Menu Management', icon: UtensilsCrossed, permKey: 'access_menu', requiredModule: MODULE_KEYS.MENU_MANAGEMENT },
+    { id: 'inventory', label: 'Inventory & BOM', icon: Package, permKey: 'access_menu' },
+    { id: 'wastage', label: 'Wastage & Loss', icon: Trash2, permKey: 'access_reports' },
     { id: 'qrcodes', label: 'Table QR Codes', icon: QrCode, permKey: 'access_tables', requiredModule: MODULE_KEYS.TABLE_QR },
     { id: 'crm', label: 'Customer CRM', icon: Users, permKey: 'access_crm', requiredModule: MODULE_KEYS.CUSTOMER_CRM },
     { id: 'staff', label: 'Staff Management', icon: Users, permKey: 'access_staff', requiredModule: MODULE_KEYS.STAFF_MANAGEMENT },
@@ -417,6 +423,7 @@ export default function AdminPanel() {
   // Auto-redirect user to their first permitted tab if navigating to an unauthorized / disallowed route
   useEffect(() => {
     if (user && allowedTabs.length > 0 && tab) {
+      if (user.role !== 'super_admin' && !tenantInfo) return;
       const t = tab.toLowerCase();
       const normalized = t === 'live-orders' ? 'kds' : t;
       const hasPerm = allowedTabs.some(item => item.id === normalized);
@@ -550,6 +557,10 @@ export default function AdminPanel() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [isSavingDish, setIsSavingDish] = useState(false);
+  const [drawerRecipes, setDrawerRecipes] = useState({});
+  const [inventorySummary, setInventorySummary] = useState(null);
+  const [cancelModalOrder, setCancelModalOrder] = useState(null);
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false);
 
   // Delete Confirmation Modal State
   const [deleteConfirmItem, setDeleteConfirmItem] = useState(null);
@@ -1055,11 +1066,25 @@ export default function AdminPanel() {
   };
 
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
+    if (newStatus === 'cancelled') {
+      const target = orders.find(o => o._id === orderId);
+      if (target) {
+        setCancelModalOrder(target);
+        return;
+      }
+    }
     try {
       const token = localStorage.getItem('token');
-      await axios.put(`${API}/orders/${orderId}/status`, { status: newStatus }, {
-        headers: { 'x-auth-token': token }
-      });
+      const existing = orders.find(o => o._id === orderId);
+      if (newStatus === 'preparing' && existing?.status === 'pending') {
+        await axios.put(`${API}/orders/${orderId}/accept`, {}, {
+          headers: { 'x-auth-token': token }
+        });
+      } else {
+        await axios.put(`${API}/orders/${orderId}/status`, { status: newStatus }, {
+          headers: { 'x-auth-token': token }
+        });
+      }
       setOrders(prev => prev.map(o => o._id === orderId ? { ...o, status: newStatus } : o));
       toast.success(`Order status updated to ${newStatus}`);
       if (selectedTableModal && selectedTableModal.activeOrder?._id === orderId) {
@@ -1069,7 +1094,7 @@ export default function AdminPanel() {
         }));
       }
     } catch (err) {
-      toast.error('Failed to update status');
+      toast.error(err.response?.data?.error || 'Failed to update status');
     }
   };
 
@@ -1130,6 +1155,12 @@ export default function AdminPanel() {
     fetchTables();
     fetchNotifications();
     fetchServiceRequests();
+    const authToken = localStorage.getItem('token');
+    if (authToken) {
+      axios.get(`${API}/inventory`, { headers: { 'x-auth-token': authToken } })
+        .then(res => setInventorySummary(res.data?.summary || null))
+        .catch(() => {});
+    }
 
     // Live Sockets
     if (socket) {
@@ -1144,6 +1175,15 @@ export default function AdminPanel() {
       socket.on('orderUpdate', (updatedOrder) => {
         setOrders((prev) => prev.map((order) => (order._id === updatedOrder._id ? updatedOrder : order)));
         setDashboardOrders((prev) => prev.map((order) => (order._id === updatedOrder._id ? updatedOrder : order)));
+      });
+      socket.on('stock:availability_changed', () => {
+        fetchMenu();
+        const tkn = localStorage.getItem('token');
+        if (tkn) {
+          axios.get(`${API}/inventory`, { headers: { 'x-auth-token': tkn } })
+            .then(res => setInventorySummary(res.data?.summary || null))
+            .catch(() => {});
+        }
       });
       socket.on('orderUpdated', (updatedOrder) => {
         setOrders((prev) => prev.map((order) => (order._id === updatedOrder._id ? updatedOrder : order)));
@@ -1734,6 +1774,7 @@ export default function AdminPanel() {
     // Drawer Handlers
     const handleOpenAddDrawer = () => {
       setEditingItem(null);
+      setDrawerRecipes({});
       setDrawerForm({
         name: '',
         description: '',
@@ -1758,6 +1799,46 @@ export default function AdminPanel() {
 
     const handleOpenEditDrawer = (item) => {
       setEditingItem(item);
+      setDrawerRecipes({});
+      if (item?._id && !String(item._id).startsWith('dish_')) {
+        const token = localStorage.getItem('token');
+        axios.get(`${API}/recipes/${item._id}`, { headers: { 'x-auth-token': token } })
+          .then(res => {
+            const list = res.data?.recipes || [];
+            const mapped = {};
+            list.forEach(r => {
+              mapped[r.variantName || 'Default'] = {
+                variantName: r.variantName || 'Default',
+                trackingEnabled: Boolean(r.trackingEnabled),
+                auto86Enabled: r.auto86Enabled !== false,
+                itemType: r.itemType || 'recipe',
+                directInventoryId: r.directInventoryId?._id || r.directInventoryId || '',
+                directQuantity: r.directQuantity || 1,
+                ingredients: (r.ingredients || []).map(ing => ({
+                  inventoryId: ing.inventoryId?._id || ing.inventoryId || '',
+                  quantityInBaseUnit: ing.quantityInBaseUnit || 0,
+                  unit: ing.unit || 'g',
+                  enableSmartFallback: Boolean(ing.enableSmartFallback),
+                  fallbackIngredients: (ing.fallbackIngredients || []).map(fb => ({
+                    inventoryId: fb.inventoryId?._id || fb.inventoryId || '',
+                    quantityInBaseUnit: fb.quantityInBaseUnit || 0,
+                    unit: fb.unit || 'g'
+                  }))
+                })),
+                addonRules: (r.addonRules || []).map(ar => ({
+                  addonName: ar.addonName || '',
+                  mode: ar.mode || 'add',
+                  replaceInventoryId: ar.replaceInventoryId?._id || ar.replaceInventoryId || '',
+                  inventoryId: ar.inventoryId?._id || ar.inventoryId || '',
+                  quantityInBaseUnit: ar.quantityInBaseUnit || 0,
+                  unit: ar.unit || 'g'
+                }))
+              };
+            });
+            setDrawerRecipes(mapped);
+          })
+          .catch(() => {});
+      }
       const discount = item.discount || {};
       const itemVariants = Array.isArray(item.variants)
         ? item.variants.map(v => ({ name: v.name || '', price: v.price !== undefined ? String(v.price) : '' }))
@@ -1944,18 +2025,32 @@ export default function AdminPanel() {
           ...(effectiveTenantId ? { 'x-tenant-id': effectiveTenantId } : {})
         };
 
+        let savedMenuItemId = editingItem?._id;
         if (editingItem && editingItem._id && !editingItem._id.startsWith('dish_')) {
           // Edit existing in backend
-          await axios.put(`${API}/menu/${editingItem._id}`, formData, {
+          const putRes = await axios.put(`${API}/menu/${editingItem._id}`, formData, {
             headers: requestHeaders
           });
+          savedMenuItemId = putRes.data?._id || editingItem._id;
           toast.success(`Updated "${drawerForm.name}"`);
         } else {
           // Add new in backend
-          await axios.post(`${API}/menu`, formData, {
+          const postRes = await axios.post(`${API}/menu`, formData, {
             headers: requestHeaders
           });
+          savedMenuItemId = postRes.data?._id;
           toast.success(`Added "${drawerForm.name}" to menu!`);
+        }
+
+        // Save variant-wise Smart BOM recipes if configured
+        const recipeEntries = Object.values(drawerRecipes || {});
+        if (savedMenuItemId && !String(savedMenuItemId).startsWith('dish_') && recipeEntries.length > 0) {
+          await axios.post(`${API}/recipes/bulk`, {
+            menuItemId: savedMenuItemId,
+            variants: recipeEntries
+          }, { headers: requestHeaders }).catch(rErr => {
+            console.warn('Recipe save warning:', rErr.message);
+          });
         }
 
         await fetchMenu();
@@ -2055,12 +2150,26 @@ export default function AdminPanel() {
     };
 
     const handleStatusUpdate = async (orderId, status, estimatedTime) => {
+      if (status === 'cancelled') {
+        const target = orders.find(o => o._id === orderId);
+        if (target) {
+          setCancelModalOrder(target);
+          return;
+        }
+      }
       try {
         const token = localStorage.getItem('token');
+        const existing = orders.find(o => o._id === orderId);
         if (token) {
-          const payload = { status };
-          if (estimatedTime) payload.estimatedTime = Number(estimatedTime);
-          await axios.put(`${API}/orders/${orderId}/status`, payload, { headers: { 'x-auth-token': token } });
+          if (status === 'preparing' && existing?.status === 'pending') {
+            await axios.put(`${API}/orders/${orderId}/accept`, estimatedTime ? { estimatedTime: Number(estimatedTime) } : {}, {
+              headers: { 'x-auth-token': token }
+            });
+          } else {
+            const payload = { status };
+            if (estimatedTime) payload.estimatedTime = Number(estimatedTime);
+            await axios.put(`${API}/orders/${orderId}/status`, payload, { headers: { 'x-auth-token': token } });
+          }
         }
       } catch (err) {
         console.log('Update status on server failed, updating local state:', err.message);
@@ -2074,16 +2183,33 @@ export default function AdminPanel() {
     };
 
     const handleDeleteOrder = async (orderId) => {
+      // Orders cannot be deleted — redirect to Granular Cancellation (Restore vs Wastage)
+      const target = orders.find(o => o._id === orderId);
+      if (target) {
+        setCancelModalOrder(target);
+      } else {
+        toast.error('Orders cannot be deleted. Cancel the order instead.');
+      }
+    };
+
+    const handleConfirmCancelOrder = async ({ itemDispositions, reason }) => {
+      if (!cancelModalOrder) return;
+      setIsCancellingOrder(true);
       try {
         const token = localStorage.getItem('token');
-        if (token) {
-          await axios.delete(`${API}/orders/${orderId}`, { headers: { 'x-auth-token': token } });
-        }
+        const res = await axios.put(`${API}/orders/${cancelModalOrder._id}/cancel`, {
+          itemDispositions,
+          reason
+        }, { headers: { 'x-auth-token': token } });
+        const updated = res.data?.order;
+        setOrders(prev => prev.map(o => o._id === cancelModalOrder._id ? (updated || { ...o, status: 'cancelled' }) : o));
+        toast.success(`Order cancelled (${res.data?.restoredItemsCount || 0} restored, ₹${res.data?.wastedCost || 0} wastage logged)`);
+        setCancelModalOrder(null);
       } catch (err) {
-        console.log('Delete order on server failed, updating local state:', err.message);
+        toast.error(err.response?.data?.error || 'Failed to cancel order');
+      } finally {
+        setIsCancellingOrder(false);
       }
-      setOrders(prev => prev.filter(o => o._id !== orderId));
-      toast.success('Order deleted');
     };
 
     const handleToggleChecklist = (id) => {
@@ -2874,6 +3000,24 @@ export default function AdminPanel() {
                   title="Menu Management"
                 >
                   <UtensilsCrossed size={18} /> {!sidebarCollapsed && <span>{t('nav.menu')}</span>}
+                </button>
+              )}
+              {allowedTabs.some(t => t.id === 'inventory') && (
+                <button
+                  className={`${styles.navLink} ${activeTab === 'inventory' ? styles.activeNavLink : ''}`}
+                  onClick={() => handleTabChange('inventory')}
+                  title="Inventory, Pre-Batches & Z-Report"
+                >
+                  <Package size={18} /> {!sidebarCollapsed && <span>Inventory & BOM</span>}
+                </button>
+              )}
+              {allowedTabs.some(t => t.id === 'wastage') && (
+                <button
+                  className={`${styles.navLink} ${activeTab === 'wastage' ? styles.activeNavLink : ''}`}
+                  onClick={() => handleTabChange('wastage')}
+                  title="Kitchen Wastage & Food Loss Hub"
+                >
+                  <Trash2 size={18} /> {!sidebarCollapsed && <span>Wastage & Loss</span>}
                 </button>
               )}
               {allowedTabs.some(t => t.id === 'qrcodes') && (
@@ -3839,6 +3983,32 @@ export default function AdminPanel() {
                       return null;
                     })()}
 
+                    {/* Stock Health Card (Owner Stockout & Low-Stock Visibility) */}
+                    {inventorySummary && (inventorySummary.outOfStockCount > 0 || inventorySummary.lowStockCount > 0) && (
+                      <div
+                        onClick={() => handleTabChange('inventory')}
+                        style={{
+                          background: inventorySummary.outOfStockCount > 0 ? '#fef2f2' : '#fffbeb',
+                          border: `1px solid ${inventorySummary.outOfStockCount > 0 ? '#fecaca' : '#fde68a'}`,
+                          borderRadius: '12px',
+                          padding: '10px 16px',
+                          marginBottom: '1rem',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '13px', fontWeight: 700, color: '#0f172a' }}>
+                          <Package size={17} color={inventorySummary.outOfStockCount > 0 ? '#dc2626' : '#d97706'} />
+                          <span>
+                            Stock Health: <span style={{ color: '#dc2626' }}>{inventorySummary.outOfStockCount} Out of Stock</span> • <span style={{ color: '#b45309' }}>{inventorySummary.lowStockCount} Running Low</span>
+                          </span>
+                        </div>
+                        <span style={{ fontSize: '12px', fontWeight: 700, color: '#2563eb' }}>Open Inventory Hub →</span>
+                      </div>
+                    )}
+
                     {/* 5. 4 LUXURY DYNAMIC KPI METRIC CARDS */}
                     <div className={styles.kpiGridModern}>
                       {/* Card 1: Gross Revenue */}
@@ -4150,7 +4320,6 @@ export default function AdminPanel() {
                           </div>
                           <div className={styles.kpiFooterMeta}>
                             <span>{isFilterLoading ? (isHindi ? 'गिनती जारी...' : 'Updating count...') : hasTableSuite ? (isHindi ? `${metrics.completedOrders?.length || 0} पूर्ण • ${liveActiveOrdersCount} किचन में` : `${metrics.completedOrders?.length || 0} completed • ${liveActiveOrdersCount} in kitchen`) : (isHindi ? `${metrics.completedOrders?.length || 0} पूर्ण • ${liveActiveOrdersCount} सक्रिय` : `${metrics.completedOrders?.length || 0} completed • ${liveActiveOrdersCount} active`)}</span>
-                            <span>{isFilterLoading ? (isHindi ? 'गिनती जारी...' : 'Updating count...') : hasTableSuite ? (isHindi ? `${metrics.completedOrders?.length || 0} पूर्ण • ${metrics.activeOrders?.length || 0} किचन में` : `${metrics.completedOrders?.length || 0} completed • ${metrics.activeOrders?.length || 0} in kitchen`) : (isHindi ? `${metrics.completedOrders?.length || 0} पूर्ण • ${metrics.activeOrders?.length || 0} सक्रिय` : `${metrics.completedOrders?.length || 0} completed • ${metrics.activeOrders?.length || 0} active`)}</span>
                             {isFilterLoading ? (
                               <ShimmerBlock width="22px" height="22px" borderRadius="50%" />
                             ) : metrics.totalOrdersCount > 0 ? (
@@ -7433,6 +7602,36 @@ export default function AdminPanel() {
                   </motion.div>
                 )}
 
+                {/* ========================================================= */}
+                {/* 12. INVENTORY & RECIPE BOM SUITE                          */}
+                {/* ========================================================= */}
+                {activeTab === 'inventory' && (
+                  <motion.div
+                    key="inventory"
+                    initial={{ opacity: 0, y: 14, scale: 0.995 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.995 }}
+                    transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <InventoryMasterHub onNavigateToKhata={() => handleTabChange('khata')} />
+                  </motion.div>
+                )}
+
+                {/* ========================================================= */}
+                {/* 13. KITCHEN WASTAGE & SPOILAGE HUB                        */}
+                {/* ========================================================= */}
+                {activeTab === 'wastage' && (
+                  <motion.div
+                    key="wastage"
+                    initial={{ opacity: 0, y: 14, scale: 0.995 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.995 }}
+                    transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <WastageSpoilageHub />
+                  </motion.div>
+                )}
+
               </AnimatePresence>
             )}
           </main>
@@ -8046,8 +8245,28 @@ export default function AdminPanel() {
                   </div>
                 </div>
 
-                {/* Form Buttons */}
-                <div style={{ display: 'flex', gap: 10 }}>
+                {/* Inventory & Smart BOM Section (Variant-wise Recipes, Direct Retail, Add-ons) */}
+                <MenuRecipeDrawerSection
+                  menuItemId={editingItem?._id}
+                  basePrice={drawerForm.price}
+                  variants={drawerForm.variants}
+                  addons={editingItem?.addons || []}
+                  value={drawerRecipes}
+                  onChange={setDrawerRecipes}
+                />
+
+                {/* Sticky Bottom Action Bar */}
+                <div style={{
+                  display: 'flex',
+                  gap: 10,
+                  position: 'sticky',
+                  bottom: 0,
+                  background: '#ffffff',
+                  paddingTop: '10px',
+                  paddingBottom: '6px',
+                  borderTop: '1px solid #e2e8f0',
+                  zIndex: 10
+                }}>
                   <button
                     type="button"
                     onClick={() => setIsDrawerOpen(false)}
@@ -8060,13 +8279,21 @@ export default function AdminPanel() {
                     disabled={isSavingDish}
                     style={{ flex: 1, padding: '12px', borderRadius: '10px', border: 'none', background: '#4f46e5', color: '#ffffff', fontWeight: 700, cursor: 'pointer' }}
                   >
-                    {isSavingDish ? 'Saving Dish...' : 'Save Dish'}
+                    {isSavingDish ? 'Saving Dish...' : 'Save Dish & Recipe'}
                   </button>
                 </div>
               </form>
             </motion.div>
           </div>
         )}
+
+        <CancelDispositionModal
+          isOpen={Boolean(cancelModalOrder)}
+          order={cancelModalOrder}
+          onClose={() => setCancelModalOrder(null)}
+          onConfirm={handleConfirmCancelOrder}
+          isSubmitting={isCancellingOrder}
+        />
 
         {/* DELETE CONFIRMATION MODAL */}
         <AnimatePresence>

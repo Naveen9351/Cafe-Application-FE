@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import axios from 'axios';
+import { API_URL } from '../../config/api';
 import {
   ChefHat, Clock, CheckCircle, RefreshCw,
   RotateCcw, Sparkles, Filter, ChevronRight, AlertCircle,
@@ -7,6 +9,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useAuth } from '../../context/AuthContext';
 import styles from './KOTMonitor.module.css';
 
 // Pipeline stage order for directional validation
@@ -48,6 +51,38 @@ export default function KOTMonitor({ orders = [], onUpdateStatus, onDeleteOrder,
   const [dragOverCol, setDragOverCol] = useState(null);
   const [revertConfirmModal, setRevertConfirmModal] = useState(null);
   const [isItemSummaryOpen, setIsItemSummaryOpen] = useState(false);
+  const { socket } = useAuth();
+  const [kdsLowStock, setKdsLowStock] = useState([]);
+
+  const ordersStatusSig = useMemo(
+    () => (orders || []).slice(0, 60).map(o => `${o._id}:${o.status}`).join('|'),
+    [orders]
+  );
+
+  const fetchKdsLowStock = () => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    axios.get(`${API_URL}/inventory?status=attention`, { headers: { 'x-auth-token': token } })
+      .then(res => setKdsLowStock((res.data?.items || []).slice(0, 4)))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    fetchKdsLowStock();
+  }, [ordersStatusSig]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const onAvailChange = () => fetchKdsLowStock();
+    socket.on('stock:availability_changed', onAvailChange);
+    socket.on('stock:zero_locked', onAvailChange);
+    socket.on('stock:restored', onAvailChange);
+    return () => {
+      socket.off('stock:availability_changed', onAvailChange);
+      socket.off('stock:zero_locked', onAvailChange);
+      socket.off('stock:restored', onAvailChange);
+    };
+  }, [socket]);
 
   // Live Timer ticker: updates every second with proper lifecycle cleanup
   useEffect(() => {
@@ -232,9 +267,8 @@ export default function KOTMonitor({ orders = [], onUpdateStatus, onDeleteOrder,
 
   const confirmDeleteOrder = () => {
     if (!orderToDelete) return;
-    setLocalOrders(prev => prev.filter(o => o._id !== orderToDelete._id));
-    if (onDeleteOrder) onDeleteOrder(orderToDelete._id);
-    toast.success(`Order #${orderToDelete.orderNumber || ''} removed`);
+    // Redirect to Restore vs Wastage cancellation flow (orders are never deleted)
+    if (onUpdateStatus) onUpdateStatus(orderToDelete._id, 'cancelled');
     setOrderToDelete(null);
   };
 
@@ -1279,11 +1313,11 @@ export default function KOTMonitor({ orders = [], onUpdateStatus, onDeleteOrder,
               </div>
 
               <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: '0 0 0.5rem 0' }}>
-                Delete Order #{orderToDelete.orderNumber}?
+                Cancel Order #{orderToDelete.orderNumber}?
               </h3>
 
               <p style={{ fontSize: '0.9rem', color: '#64748b', margin: '0 0 1.75rem 0', lineHeight: 1.5 }}>
-                Are you sure you want to remove this ticket from kitchen telemetry? This action cannot be undone.
+                Orders cannot be deleted. Proceeding opens the item-by-item Restore vs Wastage disposition check.
               </p>
 
               <div style={{ display: 'flex', gap: 12 }}>
@@ -2050,6 +2084,31 @@ export default function KOTMonitor({ orders = [], onUpdateStatus, onDeleteOrder,
           </>
         )}
       </AnimatePresence>
+
+      {kdsLowStock.length > 0 && (
+        <div style={{
+          marginTop: 12,
+          padding: '8px 14px',
+          background: '#fffbeb',
+          border: '1px solid #fde68a',
+          borderRadius: '10px',
+          fontSize: '12px',
+          fontWeight: 600,
+          color: '#92400e',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          flexWrap: 'wrap'
+        }}>
+          <span>🍳 Kitchen Stock Alert:</span>
+          {kdsLowStock.map((it, i) => (
+            <span key={it._id || i} style={{ background: '#ffffff', border: '1px solid #fcd34d', borderRadius: '999px', padding: '1px 8px', fontSize: '11.5px', fontWeight: 700 }}>
+              {it.itemName} ({it.dualUnit?.purchaseLabel || `${it.currentStock} ${it.baseUnit}`})
+            </span>
+          ))}
+          <span style={{ color: '#b45309' }}>— Inform manager if urgent.</span>
+        </div>
+      )}
 
     </div>
   );

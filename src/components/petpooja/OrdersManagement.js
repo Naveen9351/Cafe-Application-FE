@@ -15,6 +15,7 @@ import { API_URL as API } from '../../config/api';
 import { printOrderBill } from '../../utils/billPrinter';
 import { getWhatsappBillUrl as generateWhatsappBillUrl, openWhatsappBill } from '../../utils/whatsappBillSender';
 import { consolidateOrderItems } from '../../utils/orderConsolidation';
+import CancelDispositionModal from '../inventory/CancelDispositionModal';
 export { consolidateOrderItems };
 
 export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus, onNavigateTab, initialPaymentFilter = 'all' }) {
@@ -22,6 +23,8 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
   const [isLoading, setIsLoading] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [serverSummary, setServerSummary] = useState(null);
+  const [cancelTargetOrder, setCancelTargetOrder] = useState(null);
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false);
 
   // Applied Filter States
   const [search, setSearch] = useState('');
@@ -190,20 +193,52 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
 
   // Status Change Handler
   const handleUpdateOrderStatus = async (orderId, newStatus) => {
+    const existing = localOrders.find(o => o._id === orderId);
+    if (newStatus === 'cancelled' && existing) {
+      setCancelTargetOrder(existing);
+      return;
+    }
     try {
       const token = localStorage.getItem('token');
       if (token) {
-        await axios.put(`${API}/orders/${orderId}/status`, { status: newStatus }, {
-          headers: { 'x-auth-token': token }
-        });
+        if (newStatus === 'preparing' && existing?.status === 'pending') {
+          await axios.put(`${API}/orders/${orderId}/accept`, {}, {
+            headers: { 'x-auth-token': token }
+          });
+        } else {
+          await axios.put(`${API}/orders/${orderId}/status`, { status: newStatus }, {
+            headers: { 'x-auth-token': token }
+          });
+        }
       }
       setLocalOrders(prev => prev.map(o => o._id === orderId ? { ...o, status: newStatus } : o));
       if (onUpdateStatus) onUpdateStatus(orderId, newStatus);
       toast.success(`Order status updated to ${newStatus.toUpperCase()}`);
     } catch (err) {
-      console.log('Status update local fallback:', err.message);
-      setLocalOrders(prev => prev.map(o => o._id === orderId ? { ...o, status: newStatus } : o));
-      toast.success(`Order marked as ${newStatus.toUpperCase()}`);
+      toast.error(err.response?.data?.error || 'Failed to update status');
+    }
+  };
+
+  const handleConfirmCancelWithDisposition = async ({ itemDispositions, reason }) => {
+    if (!cancelTargetOrder) return;
+    setIsCancellingOrder(true);
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.put(`${API}/orders/${cancelTargetOrder._id}/cancel`, {
+        itemDispositions,
+        reason
+      }, { headers: { 'x-auth-token': token } });
+      const updated = res.data?.order;
+      setLocalOrders(prev => prev.map(o => o._id === cancelTargetOrder._id ? (updated || { ...o, status: 'cancelled' }) : o));
+      if (selectedOrder?._id === cancelTargetOrder._id) {
+        setSelectedOrder(updated || { ...cancelTargetOrder, status: 'cancelled' });
+      }
+      toast.success(`Order cancelled (${res.data?.restoredItemsCount || 0} restored, ₹${res.data?.wastedCost || 0} waste logged)`);
+      setCancelTargetOrder(null);
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to cancel order');
+    } finally {
+      setIsCancellingOrder(false);
     }
   };
 
@@ -1709,6 +1744,14 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
           </div>
         )}
       </AnimatePresence>
+
+      <CancelDispositionModal
+        isOpen={Boolean(cancelTargetOrder)}
+        order={cancelTargetOrder}
+        onClose={() => setCancelTargetOrder(null)}
+        onConfirm={handleConfirmCancelWithDisposition}
+        isSubmitting={isCancellingOrder}
+      />
     </div>
   );
 }

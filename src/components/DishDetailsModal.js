@@ -99,7 +99,7 @@ export default function DishDetailsModal({
   const vars = activeDish?.variants || activeDish?.sizes || activeDish?.portionSizes || [];
   const addons = activeDish?.addons || [];
   const isCustomizable = vars.length > 0 || addons.length > 0;
-  const isOutOfStock = activeDish?.available === false || activeDish?.isAvailable === false;
+  const isOutOfStock = activeDish?.available === false || activeDish?.isAvailable === false || activeDish?.isStockOut === true;
   const isVeg = activeDish?.isVeg !== false;
 
   // Modern luxury theme tokens

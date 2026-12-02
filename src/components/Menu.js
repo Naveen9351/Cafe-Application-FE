@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import axios from "axios";
+import { io } from "socket.io-client";
 import { useCartContext } from "../context/CartContext";
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import toast, { Toaster } from "react-hot-toast";
@@ -10,7 +11,7 @@ import {
 import { getValidFoodImage } from "./AdminPanel";
 import { decodeTableToken, encodeTableToken } from "../utils/tableToken";
 import styles from "./Menu.module.css";
-import { API_URL as API } from "../config/api";
+import { API_URL as API, SOCKET_URL } from "../config/api";
 import RestaurantCafeLottieLoader from "./RestaurantCafeLottieLoader";
 import DishDetailsModal from "./DishDetailsModal";
 import TableBadge from "./common/TableBadge";
@@ -219,7 +220,7 @@ export default function Menu() {
   // Live Active Order on Customer Dashboard
   const [activeRunningOrder, setActiveRunningOrder] = useState(null);
 
-  const { addItem, updateItemQuantity, removeItem, items: cartItems, getCartTotal, setItems: setCartItems } = useCartContext();
+  const { addItem, updateItemQuantity, removeItem, items: cartItems, getCartTotal, setItems: setCartItems, cartSessionId } = useCartContext();
   const [searchParams] = useSearchParams();
 
   const [categories, setCategories] = useState([]);
@@ -397,7 +398,11 @@ export default function Menu() {
     if (selectedItem) {
       const vars = selectedItem.variants || selectedItem.sizes || selectedItem.portionSizes || [];
       if (Array.isArray(vars) && vars.length > 0) {
-        setSelectedVariant(vars[0]);
+        const firstAvail = vars.find(v => {
+          const vn = typeof v === 'object' ? (v.name || v.size || '') : String(v);
+          return !selectedItem.variantAvailability?.[vn]?.isOutOfStock;
+        });
+        setSelectedVariant(firstAvail || vars[0]);
       } else {
         setSelectedVariant(null);
       }
@@ -540,6 +545,40 @@ export default function Menu() {
     badgeBg: '#e05c5c',
   };
 
+  // Real-Time Stock Availability & Auto-86 Socket Listener
+  useEffect(() => {
+    if (!tenantId || tenantId === 'demo-tenant') return;
+    let s = null;
+    try {
+      s = io(SOCKET_URL, { transports: ['websocket', 'polling'] });
+      s.emit('joinTenant', tenantId);
+      const refreshAvailability = async () => {
+        try {
+          const res = await axios.get(`${API}/inventory/availability`, {
+            params: { tenantId, sessionId: cartSessionId || undefined }
+          });
+          const availMap = res.data?.items || {};
+          setItems(prev => prev.map(it => {
+            const info = availMap[String(it._id)];
+            if (!info) return it;
+            return {
+              ...it,
+              isStockOut: Boolean(info.isOutOfStock),
+              variantAvailability: info.variants || {},
+              maxPortions: info.maxPortions
+            };
+          }));
+        } catch (_) { }
+      };
+      s.on('stock:availability_changed', refreshAvailability);
+      s.on('stock:zero_locked', refreshAvailability);
+      s.on('stock:restored', refreshAvailability);
+    } catch (_) { }
+    return () => {
+      if (s) s.disconnect();
+    };
+  }, [tenantId, cartSessionId]);
+
   useEffect(() => {
     const urlTable = searchParams.get("table");
     let urlTenant = searchParams.get("tenantId") || searchParams.get("tenant");
@@ -602,7 +641,12 @@ export default function Menu() {
     const fetchStart = Date.now();
 
     axios
-      .get(`${API}/menu`, { params: currentTenantId ? { tenantId: currentTenantId } : {} })
+      .get(`${API}/menu`, {
+        params: {
+          ...(currentTenantId ? { tenantId: currentTenantId } : {}),
+          ...(cartSessionId ? { sessionId: cartSessionId } : {})
+        }
+      })
       .then((res) => {
         if (res.data && Array.isArray(res.data) && res.data.length > 0) {
           // Deduplicate items so identical dishes never repeat multiple times
@@ -1179,7 +1223,7 @@ export default function Menu() {
   };
 
   const handleAdd = (item, event, overrideVariant = null, overrideAddons = null, overrideNotes = null, overrideQty = 1) => {
-    if (!item.available && item.available !== undefined) {
+    if ((!item.available && item.available !== undefined) || item.isAvailable === false || item.isStockOut === true) {
       toast.error(`${item.name} is currently out of stock`);
       return;
     }
@@ -1931,7 +1975,7 @@ export default function Menu() {
                                     discountedPrice = Math.max(0, effectiveBasePrice - discount.value);
                                   }
                                 }
-                                const isOutOfStock = item.available === false || item.isAvailable === false;
+                                const isOutOfStock = item.available === false || item.isAvailable === false || item.isStockOut === true;
                                 const vars = item.variants || item.sizes || item.portionSizes || [];
                                 const addons = item.addons || [];
                                 const isCustomizable = vars.length > 0 || addons.length > 0;
@@ -2336,16 +2380,23 @@ export default function Menu() {
                             {availableVariants.map((v, idx) => {
                               const vName = typeof v === 'object' ? (v.name || v.size || `Option ${idx + 1}`) : String(v);
                               const vPrice = typeof v === 'object' ? (Number(v.price) || selectedItem.price) : selectedItem.price;
-                              const isSelected = selectedVariant && (
+                              const isVarOut = Boolean(selectedItem.variantAvailability?.[vName]?.isOutOfStock);
+                              const isSelected = !isVarOut && selectedVariant && (
                                 typeof selectedVariant === 'object' ? (selectedVariant.name === vName || selectedVariant.size === vName) : String(selectedVariant) === String(v)
                               );
 
                               return (
                                 <motion.div
                                   key={vName || idx}
-                                  whileHover={{ scale: 1.006 }}
-                                  whileTap={{ scale: 0.985 }}
-                                  onClick={() => setSelectedVariant(v)}
+                                  whileHover={isVarOut ? {} : { scale: 1.006 }}
+                                  whileTap={isVarOut ? {} : { scale: 0.985 }}
+                                  onClick={() => {
+                                    if (isVarOut) {
+                                      toast.error(`${vName} is currently sold out`);
+                                      return;
+                                    }
+                                    setSelectedVariant(v);
+                                  }}
                                   style={{
                                     display: 'flex',
                                     alignItems: 'center',
@@ -2353,8 +2404,9 @@ export default function Menu() {
                                     padding: '0.72rem 1rem',
                                     borderRadius: '14px',
                                     border: isSelected ? `1.5px solid ${theme.accent}` : `1px solid ${theme.border}`,
-                                    backgroundColor: isSelected ? `${theme.accent}0d` : theme.bgCard,
-                                    cursor: 'pointer',
+                                    backgroundColor: isVarOut ? '#f1f5f9' : (isSelected ? `${theme.accent}0d` : theme.bgCard),
+                                    opacity: isVarOut ? 0.55 : 1,
+                                    cursor: isVarOut ? 'not-allowed' : 'pointer',
                                     transition: 'all 0.15s ease'
                                   }}
                                 >

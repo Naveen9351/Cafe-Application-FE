@@ -228,7 +228,8 @@ export default function Cart() {
           email: effectiveCustomer.email || "",
           isPhoneVerified: Boolean(effectiveCustomer.verified)
         },
-        notes: orderGeneralNote || ''
+        notes: orderGeneralNote || '',
+        sessionId: localStorage.getItem('dineviq_cart_session_id') || ''
       };
 
       const { data } = await axios.post(`${API}/orders`, payload);
@@ -477,7 +478,8 @@ export default function Cart() {
           email: effectiveCustomer.email || "",
           isPhoneVerified: Boolean(effectiveCustomer.verified)
         },
-        notes: orderGeneralNote || ''
+        notes: orderGeneralNote || '',
+        sessionId: localStorage.getItem('dineviq_cart_session_id') || ''
       };
 
       const { data } = await axios.post(`${API}/orders`, payload);
