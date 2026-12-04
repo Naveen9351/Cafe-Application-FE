@@ -13,7 +13,6 @@ import { API_URL } from '../config/api';
 import { useTranslation } from '../utils/translations';
 import { getValidFoodImage } from './AdminPanel';
 import { TableRowSkeleton } from './common/SkeletonLoader';
-import SupplierKhataPanel, { TwoWaySummaryHeader } from './inventory/SupplierKhataPanel';
 import styles from './KhataLedger.module.css';
 
 const getAvatarStyle = (name = '') => {
@@ -42,22 +41,6 @@ export default function KhataLedger({ menuItems = [], tenantId }) {
   const [dateFilter, setDateFilter] = useState('all'); // 'all', 'today', '7days', 'month'
   const [sortBy, setSortBy] = useState('date_desc'); // 'date_desc', 'date_asc', 'price_desc', 'price_asc'
   const [viewMode, setViewMode] = useState('customers'); // 'customers' or 'transactions'
-  const [ledgerDirection, setLedgerDirection] = useState('customers'); // 'customers' (You'll Get) | 'suppliers' (You'll Give)
-  const [twoWaySummary, setTwoWaySummary] = useState(null);
-
-  const fetchTwoWaySummary = useCallback(async () => {
-    try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_URL}/khata/two-way-summary`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
-      });
-      setTwoWaySummary(res.data);
-    } catch (_) {}
-  }, []);
-
-  useEffect(() => {
-    fetchTwoWaySummary();
-  }, [fetchTwoWaySummary, records.length]);
 
   // Filter Popover / Modal State
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
@@ -1895,62 +1878,16 @@ export default function KhataLedger({ menuItems = [], tenantId }) {
         </div>
       ) : (
         <>
-          {/* Two-Way Smart Khata Cashflow Cards & Switcher (Visible to Admin / Manager) */}
-          {twoWaySummary && twoWaySummary.canViewSuppliers && (
-            <div style={{ marginBottom: 14 }}>
-              <TwoWaySummaryHeader
-                summary={twoWaySummary}
-                activeLedgerTab={ledgerDirection}
-                onSwitchTab={setLedgerDirection}
-              />
-              <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                <button
-                  type="button"
-                  onClick={() => setLedgerDirection('customers')}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: 9,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    border: ledgerDirection === 'customers' ? '1.5px solid #059669' : '1px solid #cbd5e1',
-                    background: ledgerDirection === 'customers' ? '#ecfdf5' : '#ffffff',
-                    color: ledgerDirection === 'customers' ? '#047857' : '#475569'
-                  }}
-                >
-                  Customer Borrow Khata (You'll Get)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLedgerDirection('suppliers')}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: 9,
-                    fontSize: 13,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    border: ledgerDirection === 'suppliers' ? '1.5px solid #dc2626' : '1px solid #cbd5e1',
-                    background: ledgerDirection === 'suppliers' ? '#fef2f2' : '#ffffff',
-                    color: ledgerDirection === 'suppliers' ? '#b91c1c' : '#475569'
-                  }}
-                >
-                  Supplier & Vendor Khata (You'll Give)
-                </button>
-              </div>
-            </div>
-          )}
-
-          {ledgerDirection === 'suppliers' && twoWaySummary?.canViewSuppliers ? (
-            <SupplierKhataPanel onSummaryChange={fetchTwoWaySummary} />
-          ) : (
-            <>
-          {/* Top Header Bar */}
+          {/* Top Header Bar — Dedicated Customer Khata (Udhari) */}
           <div className={styles.header}>
             <div className={styles.titleGroup}>
               <h2>
                 <BookOpen size={22} color="#2563eb" />
-                {isHindi ? 'ग्राहक खाता' : 'Customer Khata'}
+                {isHindi ? 'ग्राहक खाता (उधारी)' : 'Customer Khata (Udhari)'}
               </h2>
+              <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>
+                {isHindi ? 'ग्राहकों से मिलने वाली बकाया उधारी और भुगतान का हिसाब' : 'Money customers owe you — track credit bills, settlements & WhatsApp reminders'}
+              </p>
             </div>
 
             <div className={styles.headerActions} style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'nowrap' }}>
@@ -4732,8 +4669,6 @@ export default function KhataLedger({ menuItems = [], tenantId }) {
               </div>
             );
           })()}
-            </>
-          )}
         </>
       )}
     </div>

@@ -52,8 +52,8 @@ export default function DayEndZReportModal({ isOpen, onClose }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <FileBarChart2 size={20} color="#2563eb" />
             <div>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Day-Close Z-Report & Next-Day Mandi List</h3>
-              <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>Complete nightly financial, COGS, wastage & replenishment audit</p>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Daily Report &amp; Shopping List</h3>
+              <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>Today&apos;s sales, food cost, wastage &amp; items to buy tomorrow</p>
             </div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -145,7 +145,7 @@ export default function DayEndZReportModal({ isOpen, onClose }) {
         </div>
 
         <div className="inv-modal-footer">
-          <button type="button" className="inv-btn inv-btn-primary" onClick={onClose}>Close Z-Report</button>
+          <button type="button" className="inv-btn inv-btn-primary" onClick={onClose}>Close</button>
         </div>
       </div>
     </div>

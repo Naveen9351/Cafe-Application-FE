@@ -110,7 +110,6 @@ export default function WastageSpoilageHub() {
           <div className="inv-brand-icon" style={{ background: '#dc2626' }}><Trash2 size={18} /></div>
           <div>
             <h2 className="inv-title">Kitchen Wastage & Food Loss Hub</h2>
-            <p className="inv-subtitle">Track cancelled losses, prep leftovers, accidents & AI cost-saving alerts</p>
           </div>
         </div>
 

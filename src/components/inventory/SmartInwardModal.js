@@ -18,6 +18,7 @@ export default function SmartInwardModal({
   inventoryItems = [],
   suppliers = [],
   preselectedInventory = null,
+  preselectedSupplierId = null,
   onClose,
   onSuccess
 }) {
@@ -42,9 +43,21 @@ export default function SmartInwardModal({
   const [newSupPhone, setNewSupPhone] = useState('');
   const [localSuppliers, setLocalSuppliers] = useState(suppliers);
 
+  // Quick inline new inventory item creation
+  const [localItems, setLocalItems] = useState(inventoryItems);
+  const [showQuickItem, setShowQuickItem] = useState(false);
+  const [newInvName, setNewInvName] = useState('');
+  const [newInvBaseUnit, setNewInvBaseUnit] = useState('g');
+  const [newInvPurchaseUnit, setNewInvPurchaseUnit] = useState('Kg');
+  const [newInvFactor, setNewInvFactor] = useState('1000');
+
   useEffect(() => {
     setLocalSuppliers(suppliers);
   }, [suppliers]);
+
+  useEffect(() => {
+    setLocalItems(inventoryItems);
+  }, [inventoryItems]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -56,9 +69,10 @@ export default function SmartInwardModal({
     setOcrConfidence(null);
     setNotes('');
     setShowQuickSupplier(false);
+    setShowQuickItem(false);
 
     if (preselectedInventory) {
-      setSupplierId(preselectedInventory.defaultSupplierId?._id || preselectedInventory.defaultSupplierId || (suppliers[0]?._id || ''));
+      setSupplierId(preselectedSupplierId || preselectedInventory.defaultSupplierId?._id || preselectedInventory.defaultSupplierId || (suppliers[0]?._id || ''));
       setLines([{
         inventoryId: preselectedInventory._id,
         rawName: preselectedInventory.itemName,
@@ -69,7 +83,7 @@ export default function SmartInwardModal({
         expiresAt: ''
       }]);
     } else {
-      setSupplierId(suppliers[0]?._id || '');
+      setSupplierId(preselectedSupplierId || suppliers[0]?._id || '');
       setLines([{
         inventoryId: inventoryItems[0]?._id || '',
         rawName: '',
@@ -82,7 +96,7 @@ export default function SmartInwardModal({
     }
     setPaymentMode('Khata');
     setPaidAmount('0');
-  }, [isOpen, initialMode, preselectedInventory, suppliers, inventoryItems]);
+  }, [isOpen, initialMode, preselectedInventory, preselectedSupplierId, suppliers, inventoryItems]);
 
   const billTotal = useMemo(() => {
     return Math.round(lines.reduce((s, l) => s + (Number(l.lineTotal) || 0), 0) * 100) / 100;
@@ -156,10 +170,10 @@ export default function SmartInwardModal({
     setLines(prev => [
       ...prev,
       {
-        inventoryId: inventoryItems[0]?._id || '',
+        inventoryId: localItems[0]?._id || '',
         rawName: '',
         purchaseQty: 1,
-        purchaseUnit: inventoryItems[0]?.purchaseUnit || 'Kg',
+        purchaseUnit: localItems[0]?.purchaseUnit || 'Kg',
         ratePerPurchaseUnit: 0,
         lineTotal: 0,
         expiresAt: ''
@@ -172,7 +186,7 @@ export default function SmartInwardModal({
       if (i !== idx) return row;
       const updated = { ...row, [field]: val };
       if (field === 'inventoryId') {
-        const inv = inventoryItems.find(x => String(x._id) === String(val));
+        const inv = localItems.find(x => String(x._id) === String(val));
         if (inv) updated.purchaseUnit = inv.purchaseUnit || 'Kg';
       }
       if (field === 'purchaseQty' || field === 'ratePerPurchaseUnit') {
@@ -182,6 +196,35 @@ export default function SmartInwardModal({
       }
       return updated;
     }));
+  };
+
+  const handleCreateQuickItem = async () => {
+    if (!newInvName.trim()) {
+      toast.error('Item name is required');
+      return;
+    }
+    try {
+      const token = localStorage.getItem('token');
+      const res = await axios.post(`${API_URL}/inventory`, {
+        itemName: newInvName.trim(),
+        baseUnit: newInvBaseUnit,
+        purchaseUnit: newInvPurchaseUnit,
+        conversionFactor: Number(newInvFactor) || 1,
+        currentStock: 0,
+        threshold: (Number(newInvFactor) || 1) * 2,
+        defaultSupplierId: supplierId || null
+      }, { headers: { 'x-auth-token': token } });
+      const created = res.data?.item;
+      if (created) {
+        setLocalItems(prev => [created, ...prev]);
+        setLines(prev => prev.map((l, idx) => (!l.inventoryId || idx === prev.length - 1) ? { ...l, inventoryId: created._id, purchaseUnit: created.purchaseUnit } : l));
+        toast.success(`${created.itemName} created & ready!`);
+      }
+      setShowQuickItem(false);
+      setNewInvName('');
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to create item');
+    }
   };
 
   const handleCreateQuickSupplier = async () => {
@@ -258,7 +301,7 @@ export default function SmartInwardModal({
 
   return (
     <div className="inv-modal-backdrop" onClick={onClose}>
-      <div className="inv-modal" style={{ maxWidth: mode === 'ocr' || previewUrl ? '1060px' : '780px' }} onClick={e => e.stopPropagation()}>
+      <div className="inv-modal" style={{ maxWidth: (mode === 'ocr' || previewUrl) ? 'min(1060px, 95vw)' : 'min(780px, 95vw)' }} onClick={e => e.stopPropagation()}>
         <div className="inv-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ width: 34, height: 34, borderRadius: 10, background: '#ecfdf5', color: '#059669', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -266,24 +309,40 @@ export default function SmartInwardModal({
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>
-                AI Smart Inward — Vendor Bill Scanner & Purchase Entry
+                Add Stock Bill
               </h3>
-              <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>
-                Scan handwritten parchi or enter purchase manually to update stock, custom expiry & Supplier Khata
-              </p>
+
             </div>
           </div>
-          <button type="button" className="inv-btn" style={{ padding: '6px' }} onClick={onClose}>
-            <X size={16} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="inv-tabs">
+              <button
+                type="button"
+                className={`inv-tab ${mode === 'ocr' ? 'inv-tab-active' : ''}`}
+                onClick={() => setMode('ocr')}
+              >
+                <Sparkles size={13} /> Scan Bill (AI OCR)
+              </button>
+              <button
+                type="button"
+                className={`inv-tab ${mode === 'manual' ? 'inv-tab-active' : ''}`}
+                onClick={() => setMode('manual')}
+              >
+                Manual Entry
+              </button>
+            </div>
+            <button type="button" className="inv-btn" style={{ padding: '6px' }} onClick={onClose}>
+              <X size={16} />
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
-          <div className="inv-modal-body">
-            <div style={{ display: 'grid', gridTemplateColumns: (mode === 'ocr' || previewUrl) ? '300px 1fr' : '1fr', gap: 20 }}>
+          <div className="inv-modal-body" style={{ overflowX: 'hidden' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: (mode === 'ocr' || previewUrl) ? '240px minmax(0, 1fr)' : 'minmax(0, 1fr)', gap: 16 }}>
               {/* Left Column: Bill Photo Scanner */}
               {(mode === 'ocr' || previewUrl) && (
-                <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a' }}>Vendor Parchi / Invoice</span>
                     {ocrConfidence && (
@@ -320,8 +379,8 @@ export default function SmartInwardModal({
               )}
 
               {/* Right Column: Supplier, Line Items & Khata Allocation */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr', gap: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)', gap: 10 }}>
                   <div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                       <label className="inv-label" style={{ marginBottom: 0 }}>Supplier *</label>
@@ -363,110 +422,143 @@ export default function SmartInwardModal({
                 {/* Extracted / Manual Line Items Table */}
                 <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, overflow: 'hidden' }}>
                   <div className="inv-table-wrap">
-                  <table className="inv-table">
-                    <thead>
-                      <tr>
-                        <th style={{ minWidth: 190 }}>Inventory Item</th>
-                        <th style={{ minWidth: 74, width: 78 }}>Qty</th>
-                        <th style={{ minWidth: 88, width: 92 }}>Unit</th>
-                        <th style={{ minWidth: 88, width: 95 }}>Rate (₹)</th>
-                        <th style={{ minWidth: 96, width: 100 }}>Total (₹)</th>
-                        <th style={{ minWidth: 132, width: 135 }}>Expiry (Opt.)</th>
-                        <th style={{ width: 42 }}></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {lines.map((row, idx) => (
-                        <tr key={idx}>
-                          <td>
-                            <select
-                              className="inv-input"
-                              value={row.inventoryId}
-                              onChange={e => handleLineChange(idx, 'inventoryId', e.target.value)}
-                            >
-                              <option value="">-- Match Item --</option>
-                              {inventoryItems.map(inv => (
-                                <option key={inv._id} value={inv._id}>
-                                  {inv.itemName} ({inv.purchaseUnit})
-                                </option>
-                              ))}
-                            </select>
-                            {row.rawName && !row.inventoryId && (
-                              <div style={{ fontSize: 11, color: '#d97706', marginTop: 3 }}>OCR: "{row.rawName}"</div>
-                            )}
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0.01"
-                              className="inv-input"
-                              value={row.purchaseQty}
-                              onChange={e => handleLineChange(idx, 'purchaseQty', e.target.value)}
-                            />
-                          </td>
-                          <td>
-                            <select
-                              className="inv-input"
-                              value={row.purchaseUnit}
-                              onChange={e => handleLineChange(idx, 'purchaseUnit', e.target.value)}
-                            >
-                              {PURCHASE_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
-                            </select>
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              className="inv-input"
-                              value={row.ratePerPurchaseUnit}
-                              onChange={e => handleLineChange(idx, 'ratePerPurchaseUnit', e.target.value)}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              className="inv-input"
-                              value={row.lineTotal}
-                              onChange={e => handleLineChange(idx, 'lineTotal', e.target.value)}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="date"
-                              className="inv-input"
-                              value={row.expiresAt}
-                              onChange={e => handleLineChange(idx, 'expiresAt', e.target.value)}
-                            />
-                          </td>
-                          <td>
-                            {lines.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => setLines(prev => prev.filter((_, i) => i !== idx))}
-                                style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            )}
-                          </td>
+                    <table className="inv-table">
+                      <thead>
+                        <tr>
+                          <th style={{ minWidth: 145, padding: '8px 8px' }}>Item</th>
+                          <th style={{ width: 64, padding: '8px 6px' }}>Qty</th>
+                          <th style={{ width: 76, padding: '8px 6px' }}>Unit</th>
+                          <th style={{ width: 78, padding: '8px 6px' }}>Rate (₹)</th>
+                          <th style={{ width: 82, padding: '8px 6px' }}>Total (₹)</th>
+                          <th style={{ width: 128, padding: '8px 6px' }}>Expiry</th>
+                          <th style={{ width: 32, padding: '8px 4px' }}></th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {lines.map((row, idx) => (
+                          <tr key={idx}>
+                            <td style={{ padding: '7px 8px' }}>
+                              <select
+                                className="inv-input"
+                                style={{ padding: '6px 8px', fontSize: 12.5 }}
+                                value={row.inventoryId}
+                                onChange={e => handleLineChange(idx, 'inventoryId', e.target.value)}
+                              >
+                                <option value="">-- Match Item --</option>
+                                {localItems.map(inv => (
+                                  <option key={inv._id} value={inv._id}>
+                                    {inv.itemName} ({inv.purchaseUnit})
+                                  </option>
+                                ))}
+                              </select>
+                              {row.rawName && !row.inventoryId && (
+                                <div style={{ fontSize: 11, color: '#d97706', marginTop: 3 }}>OCR: "{row.rawName}"</div>
+                              )}
+                            </td>
+                            <td style={{ padding: '7px 6px' }}>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                className="inv-input"
+                                style={{ padding: '6px 6px', fontSize: 12.5 }}
+                                value={row.purchaseQty}
+                                onChange={e => handleLineChange(idx, 'purchaseQty', e.target.value)}
+                              />
+                            </td>
+                            <td style={{ padding: '7px 6px' }}>
+                              <select
+                                className="inv-input"
+                                style={{ padding: '6px 6px', fontSize: 12.5 }}
+                                value={row.purchaseUnit}
+                                onChange={e => handleLineChange(idx, 'purchaseUnit', e.target.value)}
+                              >
+                                {PURCHASE_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+                              </select>
+                            </td>
+                            <td style={{ padding: '7px 6px' }}>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                className="inv-input"
+                                style={{ padding: '6px 6px', fontSize: 12.5 }}
+                                value={row.ratePerPurchaseUnit}
+                                onChange={e => handleLineChange(idx, 'ratePerPurchaseUnit', e.target.value)}
+                              />
+                            </td>
+                            <td style={{ padding: '7px 6px' }}>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                className="inv-input"
+                                style={{ padding: '6px 6px', fontSize: 12.5 }}
+                                value={row.lineTotal}
+                                onChange={e => handleLineChange(idx, 'lineTotal', e.target.value)}
+                              />
+                            </td>
+                            <td style={{ padding: '7px 6px' }}>
+                              <input
+                                type="date"
+                                className="inv-input"
+                                style={{ padding: '6px 6px', fontSize: 12 }}
+                                value={row.expiresAt}
+                                onChange={e => handleLineChange(idx, 'expiresAt', e.target.value)}
+                              />
+                            </td>
+                            <td style={{ padding: '7px 4px', textAlign: 'center' }}>
+                              {lines.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setLines(prev => prev.filter((_, i) => i !== idx))}
+                                  style={{ background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer' }}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                  <div style={{ padding: '8px 12px', background: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <button type="button" className="inv-btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleAddLine}>
-                      <Plus size={14} /> Add Line Item
-                    </button>
+                  <div style={{ padding: '8px 12px', background: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="button" className="inv-btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={handleAddLine}>
+                        <Plus size={14} /> Add Line Item
+                      </button>
+                      <button type="button" className="inv-btn" style={{ padding: '5px 10px', fontSize: 12, color: '#2563eb' }} onClick={() => setShowQuickItem(s => !s)}>
+                        <Plus size={14} /> New Inventory Item
+                      </button>
+                    </div>
                     <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
                       Bill Total: ₹{billTotal.toLocaleString('en-IN')}
                     </div>
                   </div>
                 </div>
+
+                {showQuickItem && (
+                  <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 10, padding: 10, display: 'grid', gridTemplateColumns: '1.6fr 0.8fr 0.8fr 0.8fr auto', gap: 8, alignItems: 'center' }}>
+                    <input className="inv-input" placeholder="New Item Name *" value={newInvName} onChange={e => setNewInvName(e.target.value)} />
+                    <select className="inv-input" value={newInvBaseUnit} onChange={e => {
+                      const bu = e.target.value;
+                      setNewInvBaseUnit(bu);
+                      if (bu === 'ml') { setNewInvPurchaseUnit('Ltr'); setNewInvFactor('1000'); }
+                      else if (bu === 'g') { setNewInvPurchaseUnit('Kg'); setNewInvFactor('1000'); }
+                      else { setNewInvPurchaseUnit('pcs'); setNewInvFactor('1'); }
+                    }}>
+                      <option value="g">g</option>
+                      <option value="ml">ml</option>
+                      <option value="pcs">pcs</option>
+                    </select>
+                    <select className="inv-input" value={newInvPurchaseUnit} onChange={e => setNewInvPurchaseUnit(e.target.value)}>
+                      {['Kg', 'Ltr', 'Packet', 'Box', 'Tray', 'Crate', 'Tin', 'pcs'].map(u => <option key={u} value={u}>{u}</option>)}
+                    </select>
+                    <input type="number" step="0.01" className="inv-input" placeholder="Factor" title="1 Purchase Unit = ? Base Units" value={newInvFactor} onChange={e => setNewInvFactor(e.target.value)} />
+                    <button type="button" className="inv-btn inv-btn-primary" onClick={handleCreateQuickItem}>Save</button>
+                  </div>
+                )}
 
                 {/* Payment Method & Supplier Khata Allocation */}
                 <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 12, padding: 14 }}>

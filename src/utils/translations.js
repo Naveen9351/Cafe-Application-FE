@@ -16,7 +16,8 @@ export const DICTIONARY = {
     'nav.staff': 'Staff Management',
     'nav.reports': 'Reports Suite',
     'nav.salesSummary': 'Item Summary',
-    'nav.khata': 'Khata Ledger',
+    'nav.khata': 'Customer Khata',
+    'nav.vendorKhata': 'Vendor Khata',
     'nav.settings': 'Settings',
 
     // Top Bar & Global Header
@@ -124,7 +125,8 @@ export const DICTIONARY = {
     'nav.staff': 'स्टाफ प्रबंधन',
     'nav.reports': 'रिपोर्ट्स एवं लाभ',
     'nav.salesSummary': 'आइटम समरी',
-    'nav.khata': 'खाता लेजर (उधारी)',
+    'nav.khata': 'ग्राहक खाता (उधारी)',
+    'nav.vendorKhata': 'वेंडर / सप्लायर खाता',
     'nav.settings': 'सेटिंग्स',
 
     // Top Bar & Global Header

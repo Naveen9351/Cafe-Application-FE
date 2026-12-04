@@ -28,6 +28,7 @@ import ReportsSuite from './ReportsSuite';
 import SalesSummary from './SalesSummary';
 import KhataLedger from './KhataLedger';
 import InventoryMasterHub from './inventory/InventoryMasterHub';
+import VendorKhataPage from './inventory/VendorKhataPage';
 import WastageSpoilageHub from './inventory/WastageSpoilageHub';
 import MenuRecipeDrawerSection from './inventory/MenuRecipeDrawerSection';
 import CancelDispositionModal from './inventory/CancelDispositionModal';
@@ -338,7 +339,8 @@ export default function AdminPanel() {
     { id: 'staff', label: 'Staff Management', icon: Users, permKey: 'access_staff', requiredModule: MODULE_KEYS.STAFF_MANAGEMENT },
     { id: 'reports', label: 'Reports Suite', icon: BarChart3, permKey: 'access_reports', requiredModule: MODULE_KEYS.REPORTS_EXCEL },
     { id: 'sales-summary', label: 'Item Summary', icon: TrendingUp, permKey: 'access_sales_summary', requiredModule: MODULE_KEYS.ITEM_SUMMARY },
-    { id: 'khata', label: 'Khata Ledger', icon: BookOpen, permKey: 'access_khata', requiresSetting: 'enableKhata', requiredModule: MODULE_KEYS.KHATA_LEDGER },
+    { id: 'khata', label: 'Customer Khata', icon: BookOpen, permKey: 'access_khata', requiresSetting: 'enableKhata', requiredModule: MODULE_KEYS.KHATA_LEDGER },
+    { id: 'vendor-khata', label: 'Vendor Khata', icon: Truck, permKey: 'access_vendor_khata', requiredModule: MODULE_KEYS.KHATA_LEDGER },
     { id: 'settings', label: 'Settings', icon: Settings, permKey: 'access_settings', requiredModule: MODULE_KEYS.SETTINGS_BRANDING },
   ], []);
 
@@ -369,10 +371,13 @@ export default function AdminPanel() {
     const counterDisallowed = new Set(['qrcodes', 'kds', 'crm', 'staff']);
     const isSuper = user?.role === 'super_admin';
 
+    const isManagerRole = String(user?.role || '').toLowerCase() === 'manager';
+
     // 1. Strict filtering by active subscription modules:
     // If not super_admin, any tab that requires a module MUST be present in tenantEffectiveModules!
     const modulePermitted = ALL_TABS_CONFIG.filter(t => {
       if (isCounterBillingOnly && counterDisallowed.has(t.id)) return false;
+      if (t.id === 'vendor-khata' && !isAdmin && !isManagerRole) return false;
       if (t.requiresSetting && !tenantInfo?.settings?.[t.requiresSetting]) return false;
       if (!isSuper && t.requiredModule && !tenantEffectiveModules.includes(t.requiredModule)) {
         return false;
@@ -386,6 +391,7 @@ export default function AdminPanel() {
 
     const perms = user?.permissions || {};
     return modulePermitted.filter(t => {
+      if (t.id === 'vendor-khata') return isManagerRole;
       if (t.id === 'sales-summary') return Boolean(perms['access_sales_summary'] || perms['access_reports']);
       if (t.id === 'orders') return Boolean(perms['access_orders'] || perms['access_live_orders']);
       return Boolean(perms[t.permKey]);
@@ -638,10 +644,17 @@ export default function AdminPanel() {
     },
     {
       id: 'khata',
-      label: 'Khata Ledger & Borrow (Udhari)',
-      keywords: ['khata', 'khata ledger', 'borrow', 'udhari', 'credit', 'customer credit', 'pending balance', 'due', 'ledger', 'dues'],
+      label: 'Customer Khata (Udhari)',
+      keywords: ['khata', 'customer khata', 'borrow', 'udhari', 'credit', 'customer credit', 'pending balance', 'due', 'ledger', 'dues'],
       icon: BookOpen,
       desc: 'Track customer credit, settle udhari & balance dues'
+    },
+    {
+      id: 'vendor-khata',
+      label: 'Vendor Khata (Udhari)',
+      keywords: ['vendor', 'supplier', 'vendor khata', 'supplier khata', 'vendor udhari', 'mandi', 'payables', 'bills', 'advance'],
+      icon: Truck,
+      desc: 'Track raw material suppliers, purchase bills & vendor dues'
     },
     {
       id: 'dashboard',
@@ -3069,9 +3082,18 @@ export default function AdminPanel() {
                 <button
                   className={`${styles.navLink} ${activeTab === 'khata' ? styles.activeNavLink : ''}`}
                   onClick={() => handleTabChange('khata')}
-                  title="Customer Khata / Borrow Ledger"
+                  title="Customer Khata (Udhari)"
                 >
                   <BookOpen size={18} /> {!sidebarCollapsed && <span>{t('nav.khata')}</span>}
+                </button>
+              )}
+              {allowedTabs.some(t => t.id === 'vendor-khata') && (
+                <button
+                  className={`${styles.navLink} ${activeTab === 'vendor-khata' ? styles.activeNavLink : ''}`}
+                  onClick={() => handleTabChange('vendor-khata')}
+                  title="Vendor Khata (Supplier Payables)"
+                >
+                  <Truck size={18} /> {!sidebarCollapsed && <span>{t('nav.vendorKhata')}</span>}
                 </button>
               )}
               {allowedTabs.some(t => t.id === 'settings') && (
@@ -3705,7 +3727,10 @@ export default function AdminPanel() {
           )}
 
           {/* MAIN BODY AREA */}
-          <main className={`${styles.mainContent} ${(activeTab === 'pos' || activeTab === 'kds' || activeTab === 'orders' || activeTab === 'crm') ? styles.mainContentFitScreen : ''}`}>
+          <main
+            className={`${styles.mainContent} ${(activeTab === 'pos' || activeTab === 'kds' || activeTab === 'orders' || activeTab === 'crm') ? styles.mainContentFitScreen : ''}`}
+            style={(activeTab === 'inventory' || activeTab === 'vendor-khata' || activeTab === 'wastage') ? { padding: '0.65rem 0.9rem' } : undefined}
+          >
             {isSubscriptionBlocked ? (
               <div className={styles.accessRestrictedWrap} style={{ background: '#fef2f2' }}>
                 <div className={styles.accessRestrictedCard} style={{ borderColor: '#fca5a5', maxWidth: '520px', padding: '2.5rem 2rem' }}>
@@ -7588,7 +7613,7 @@ export default function AdminPanel() {
                 )}
 
                 {/* ========================================================= */}
-                {/* 11. CUSTOMER KHATA & BORROW (UDHARI) LEDGER               */}
+                {/* 11A. CUSTOMER KHATA & BORROW (UDHARI) LEDGER              */}
                 {/* ========================================================= */}
                 {activeTab === 'khata' && (
                   <motion.div
@@ -7603,6 +7628,21 @@ export default function AdminPanel() {
                 )}
 
                 {/* ========================================================= */}
+                {/* 11B. VENDOR / SUPPLIER KHATA (UDHARI) LEDGER              */}
+                {/* ========================================================= */}
+                {activeTab === 'vendor-khata' && (
+                  <motion.div
+                    key="vendor-khata"
+                    initial={{ opacity: 0, y: 14, scale: 0.995 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.995 }}
+                    transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <VendorKhataPage onNavigateToInventory={() => handleTabChange('inventory')} />
+                  </motion.div>
+                )}
+
+                {/* ========================================================= */}
                 {/* 12. INVENTORY & RECIPE BOM SUITE                          */}
                 {/* ========================================================= */}
                 {activeTab === 'inventory' && (
@@ -7613,7 +7653,10 @@ export default function AdminPanel() {
                     exit={{ opacity: 0, y: -8, scale: 0.995 }}
                     transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                   >
-                    <InventoryMasterHub onNavigateToKhata={() => handleTabChange('khata')} />
+                    <InventoryMasterHub
+                      onNavigateToKhata={() => handleTabChange('vendor-khata')}
+                      onNavigateToVendorKhata={() => handleTabChange('vendor-khata')}
+                    />
                   </motion.div>
                 )}
 

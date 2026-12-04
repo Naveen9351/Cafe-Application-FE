@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import { Flame, Plus, Clock, CheckCircle2, Trash2, RefreshCw, AlertTriangle } from 'lucide-react';
 import { API_URL } from '../../config/api';
+import InvPagination from './InvPagination';
 import './InventorySuite.css';
 
 /**
@@ -29,6 +30,21 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
   const [producingId, setProducingId] = useState(null);
   const [multiplier, setMultiplier] = useState('1');
   const [customHours, setCustomHours] = useState('');
+
+  // Pagination
+  const [srPage, setSrPage] = useState(1);
+  const [batchPage, setBatchPage] = useState(1);
+  const PAGE_SIZE = 6;
+
+  const paginatedSubRecipes = useMemo(() => {
+    const start = (srPage - 1) * PAGE_SIZE;
+    return subRecipes.slice(start, start + PAGE_SIZE);
+  }, [subRecipes, srPage]);
+
+  const paginatedBatches = useMemo(() => {
+    const start = (batchPage - 1) * PAGE_SIZE;
+    return batches.slice(start, start + PAGE_SIZE);
+  }, [batches, batchPage]);
 
   const semiItems = inventoryItems.filter(i => i.isSemiFinished || i.category === 'Semi-Finished');
   const rawPool = inventoryItems.filter(i => !i.isSemiFinished);
@@ -85,6 +101,20 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
     }
   };
 
+  const handleDeleteSubRecipe = async (sr) => {
+    if (!window.confirm(`Delete pre-batch formula "${sr.name}"?`)) return;
+    try {
+      const token = localStorage.getItem('token');
+      await axios.delete(`${API_URL}/inventory/sub-recipes/${sr._id}`, {
+        headers: { 'x-auth-token': token }
+      });
+      toast.success('Sub-recipe formula deleted');
+      loadData();
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Failed to delete formula');
+    }
+  };
+
   const handleProduce = async (sr) => {
     try {
       const token = localStorage.getItem('token');
@@ -125,20 +155,36 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+      {/* Simple 3-Step Workflow Explainer */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 14px' }}>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: '#2563eb' }}>1. MAKE FORMULA</div>
+          <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>Set raw items needed for 1 batch.</div>
+        </div>
+        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 14px' }}>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: '#d97706' }}>2. PREPARE BATCH</div>
+          <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>Cuts raw stock &amp; adds ready prep.</div>
+        </div>
+        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 14px' }}>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: '#059669' }}>3. NIGHT CHECK</div>
+          <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>Save fresh leftovers or mark waste.</div>
+        </div>
+      </div>
+
       {/* Section 1: Define & Produce Morning Batches */}
       <div className="inv-card">
         <div className="inv-tabs-bar">
           <div>
             <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Flame size={17} color="#f59e0b" />
-              Pre-Batching & Sub-Recipe Formulas
+              Prep Formulas
             </h3>
             <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
-              Deduct raw mandi items once in the morning and credit semi-finished stock with custom expiry
+              Prep dough, sauces &amp; bases in bulk
             </p>
           </div>
           <button type="button" className="inv-btn inv-btn-primary" onClick={() => setShowCreate(s => !s)}>
-            <Plus size={15} /> {showCreate ? 'Close Form' : 'New Sub-Recipe Formula'}
+            <Plus size={15} /> {showCreate ? 'Close' : 'New Formula'}
           </button>
         </div>
 
@@ -237,7 +283,7 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
                 <tr><td colSpan={5} style={{ textAlign: 'center', color: '#64748b' }}>Loading sub-recipes...</td></tr>
               ) : subRecipes.length === 0 ? (
                 <tr><td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: 28 }}>No sub-recipe formulas yet. Create semi-finished items (e.g. Pizza Dough Base, House Pizza Sauce) and define formulas here.</td></tr>
-              ) : subRecipes.map(sr => (
+              ) : paginatedSubRecipes.map(sr => (
                 <tr key={sr._id}>
                   <td style={{ fontWeight: 700 }}>{sr.name}</td>
                   <td>
@@ -256,38 +302,54 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
                   </td>
                   <td>
                     {producingId === sr._id ? (
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0.5"
-                          className="inv-input"
-                          style={{ width: 68 }}
-                          value={multiplier}
-                          onChange={e => setMultiplier(e.target.value)}
-                          title="Multiplier (e.g. 1x, 0.5x)"
-                        />
-                        <input
-                          type="number"
-                          min="1"
-                          className="inv-input"
-                          style={{ width: 92 }}
-                          placeholder={`${sr.shelfLifeHours}h exp`}
-                          value={customHours}
-                          onChange={e => setCustomHours(e.target.value)}
-                          title="Custom shelf-life hours"
-                        />
-                        <button type="button" className="inv-btn inv-btn-primary" style={{ padding: '6px 10px', fontSize: 12 }} onClick={() => handleProduce(sr)}>
-                          Confirm
-                        </button>
-                        <button type="button" className="inv-btn" style={{ padding: '6px 8px', fontSize: 12 }} onClick={() => setProducingId(null)}>
-                          Cancel
-                        </button>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0.5"
+                            className="inv-input"
+                            style={{ width: 68 }}
+                            value={multiplier}
+                            onChange={e => setMultiplier(e.target.value)}
+                            title="Batch multiplier (e.g. 1x, 0.5x, 2x)"
+                          />
+                          <input
+                            type="number"
+                            min="1"
+                            className="inv-input"
+                            style={{ width: 92 }}
+                            placeholder={`${sr.shelfLifeHours}h exp`}
+                            value={customHours}
+                            onChange={e => setCustomHours(e.target.value)}
+                            title="Custom shelf-life hours"
+                          />
+                          <button type="button" className="inv-btn inv-btn-primary" style={{ padding: '6px 10px', fontSize: 12 }} onClick={() => handleProduce(sr)}>
+                            Confirm
+                          </button>
+                          <button type="button" className="inv-btn" style={{ padding: '6px 8px', fontSize: 12 }} onClick={() => setProducingId(null)}>
+                            Cancel
+                          </button>
+                        </div>
+                        <div style={{ fontSize: 11.5, color: '#059669', fontWeight: 600 }}>
+                          Produces +{(Number(sr.yieldQuantity || 0) * (Number(multiplier) || 1)).toLocaleString('en-IN')} {sr.yieldUnit}
+                        </div>
                       </div>
                     ) : (
-                      <button type="button" className="inv-btn inv-btn-ai" onClick={() => setProducingId(sr._id)}>
-                        <Flame size={14} /> Produce Batch
-                      </button>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                        <button type="button" className="inv-btn inv-btn-ai" onClick={() => setProducingId(sr._id)}>
+                          <Flame size={14} /> Produce Batch
+                        </button>
+                        <button
+                          type="button"
+                          className="inv-btn"
+                          style={{ padding: '6px 8px', color: '#dc2626' }}
+                          title="Delete Formula"
+                          onClick={() => handleDeleteSubRecipe(sr)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     )}
                   </td>
                 </tr>
@@ -295,6 +357,12 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
             </tbody>
           </table>
         </div>
+        <InvPagination
+          totalItems={subRecipes.length}
+          currentPage={srPage}
+          pageSize={PAGE_SIZE}
+          onPageChange={setSrPage}
+        />
       </div>
 
       {/* Section 2: Active Chiller Batches & Day-End Leftover Reconcile */}
@@ -325,7 +393,7 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
             <tbody>
               {batches.length === 0 ? (
                 <tr><td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: 24 }}>No active pre-batches remaining right now.</td></tr>
-              ) : batches.map(b => {
+              ) : paginatedBatches.map(b => {
                 const expMs = b.expiresAt ? new Date(b.expiresAt).getTime() : null;
                 const isExpired = expMs && expMs < Date.now();
                 const isExpiringSoon = expMs && !isExpired && (expMs - Date.now()) <= 6 * 3600000;
@@ -361,6 +429,12 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
             </tbody>
           </table>
         </div>
+        <InvPagination
+          totalItems={batches.length}
+          currentPage={batchPage}
+          pageSize={PAGE_SIZE}
+          onPageChange={setBatchPage}
+        />
       </div>
     </div>
   );

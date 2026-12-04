@@ -199,29 +199,32 @@ export default function MenuRecipeDrawerSection({
       {isAnyTrackingOn && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {/* Direct Retail vs Kitchen Recipe Switch */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            {[
-              { id: 'direct_retail', label: 'Direct Retail (Cans / Bottles)' },
-              { id: 'recipe', label: 'Kitchen Recipe / BOM' }
-            ].map(t => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => updateActive({ itemType: t.id, trackingEnabled: true })}
-                style={{
-                  padding: '8px 10px',
-                  borderRadius: 9,
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  border: activeConfig.itemType === t.id ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
-                  background: activeConfig.itemType === t.id ? '#eff6ff' : '#ffffff',
-                  color: activeConfig.itemType === t.id ? '#1d4ed8' : '#475569'
-                }}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: '#64748b', marginBottom: 6 }}>How is this item stocked &amp; deducted?</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              {[
+                { id: 'direct_retail', label: 'Packaged / Direct Item (1 Can, 1 Bottle)' },
+                { id: 'recipe', label: 'Kitchen Recipe (Made from Ingredients)' }
+              ].map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => updateActive({ itemType: t.id, trackingEnabled: true })}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 9,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: activeConfig.itemType === t.id ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                    background: activeConfig.itemType === t.id ? '#eff6ff' : '#ffffff',
+                    color: activeConfig.itemType === t.id ? '#1d4ed8' : '#475569'
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Variant Tabs */}
