@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { getValidFoodImage } from "./AdminPanel";
 import { decodeTableToken, encodeTableToken } from "../utils/tableToken";
+import { evaluateOperatingStatus } from "../utils/operatingHours";
 import styles from "./Menu.module.css";
 import { API_URL as API, SOCKET_URL } from "../config/api";
 import RestaurantCafeLottieLoader from "./RestaurantCafeLottieLoader";
@@ -189,6 +190,7 @@ export default function Menu() {
   const [isLoading, setIsLoading] = useState(!hasShownInitialAppLoader);
   const [isFetchingMenu, setIsFetchingMenu] = useState(false);
   const [servicePausedMessage, setServicePausedMessage] = useState(null);
+  const [cafeClosedInfo, setCafeClosedInfo] = useState(null);
   const [tenantInfo, setTenantInfo] = useState(() => {
     let name = "DINEVIQ Gourmet Bistro";
     let logo = null;
@@ -690,10 +692,15 @@ export default function Menu() {
       .catch((err) => {
         console.log("Menu fetch error:", err);
         if (err.response?.status === 403 || err.response?.data?.isServicePaused) {
-          setServicePausedMessage(err.response?.data?.error || "⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
+          if (err.response?.data?.isCafeClosed) {
+            setCafeClosedInfo(err.response?.data?.operatingStatus || { isClosed: true });
+            setServicePausedMessage(err.response?.data?.error || "Sorry, the cafe is currently closed.");
+          } else {
+            setServicePausedMessage(err.response?.data?.error || "⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
+            localStorage.removeItem("cartItems");
+          }
           setItems([]);
-          if (setCartItems) setCartItems([]);
-          localStorage.removeItem("cartItems");
+          if (!err.response?.data?.isCafeClosed && setCartItems) setCartItems([]);
         } else if (currentTenantId === 'demo-tenant') {
           setItems(defaultGourmetItemsFallback);
         } else {
@@ -788,10 +795,20 @@ export default function Menu() {
         const isExpired = sub && sub.endDate && new Date() > new Date(sub.endDate);
         const isSuspended = res.data.status === 'inactive' || res.data.status === 'suspended';
         if (!isSubActive || isExpired || isSuspended) {
+          setCafeClosedInfo(null);
           setServicePausedMessage("⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
           setItems([]);
           if (setCartItems) setCartItems([]);
           localStorage.removeItem("cartItems");
+        } else {
+          const opStatus = evaluateOperatingStatus(res.data.settings?.operatingHours);
+          if (opStatus.isClosed) {
+            setCafeClosedInfo(opStatus);
+            setServicePausedMessage(opStatus.message);
+            setItems([]);
+          } else {
+            setCafeClosedInfo(null);
+          }
         }
       }
     } catch (err) {
@@ -800,6 +817,12 @@ export default function Menu() {
   };
 
   // Determine whether Night Shift is active based on tenant timings
+  const computedClosedInfo = useMemo(() => {
+    const status = evaluateOperatingStatus(tenantInfo?.settings?.operatingHours);
+    return status.isClosed ? status : null;
+  }, [tenantInfo]);
+  const activeClosedInfo = cafeClosedInfo || computedClosedInfo;
+
   const isNightActiveNow = useMemo(() => {
     try {
       const enabled = Boolean(tenantInfo?.settings?.enableNightMenu ?? tenantInfo?.settings?.nightMenuEnabled);
@@ -1384,6 +1407,249 @@ export default function Menu() {
               cafeInitials={cafeInitials}
               isDarkMode={isDarkMode}
             />
+          ) : activeClosedInfo ? (
+            <div style={{
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'column',
+              minHeight: '100dvh',
+              width: '100%',
+              boxSizing: 'border-box',
+              overflow: 'hidden',
+              backgroundColor: isDarkMode ? '#14100d' : '#faf6f2'
+            }}>
+              {/* Soft Ambient Closed Cafe Backdrop */}
+              <div style={{
+                position: 'absolute',
+                inset: 0,
+                backgroundImage: 'url(/assets/cafe-closed.jpg)',
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+                filter: 'blur(22px) saturate(1.1)',
+                transform: 'scale(1.08)',
+                opacity: isDarkMode ? 0.14 : 0.22,
+                pointerEvents: 'none'
+              }} />
+              <div style={{
+                position: 'absolute',
+                inset: 0,
+                background: isDarkMode
+                  ? 'linear-gradient(180deg, rgba(20,16,13,0.82) 0%, rgba(20,16,13,0.92) 100%)'
+                  : 'linear-gradient(180deg, rgba(250,246,242,0.72) 0%, rgba(253,248,243,0.9) 100%)',
+                pointerEvents: 'none'
+              }} />
+
+              {/* Minimal Clean Top Header */}
+              <div style={{
+                position: 'relative',
+                zIndex: 2,
+                backgroundColor: isDarkMode ? 'rgba(26, 20, 16, 0.88)' : 'rgba(255, 255, 255, 0.88)',
+                backdropFilter: 'blur(12px)',
+                padding: '0.85rem 1rem',
+                borderBottomLeftRadius: '18px',
+                borderBottomRightRadius: '18px',
+                borderBottom: `1px solid ${isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(120, 80, 50, 0.1)'}`,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                width: '100%',
+                boxSizing: 'border-box'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                  {cafeLogo ? (
+                    <div style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '10px',
+                      overflow: 'hidden',
+                      border: `1.5px solid ${theme.border}`,
+                      backgroundColor: theme.bgInner,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}>
+                      <img src={cafeLogo} alt={cafeName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    </div>
+                  ) : (
+                    <div style={{
+                      width: '36px',
+                      height: '36px',
+                      borderRadius: '10px',
+                      background: `linear-gradient(135deg, ${theme.accent}, #b91c1c)`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: '#ffffff',
+                      fontWeight: '800',
+                      fontSize: '0.85rem',
+                      flexShrink: 0
+                    }}>
+                      {cafeInitials}
+                    </div>
+                  )}
+                  <h2 style={{ fontSize: '1.05rem', fontWeight: 800, color: theme.textMain, margin: 0, lineHeight: 1.2 }}>
+                    {cafeName}
+                  </h2>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <TableBadge tableNumber={tableNumber} isDarkMode={isDarkMode} style={{ padding: '4px 10px', fontSize: '0.82rem' }} />
+                  <button
+                    onClick={() => setIsDarkMode(!isDarkMode)}
+                    style={{
+                      background: isDarkMode ? 'rgba(255,255,255,0.08)' : '#f5efe8',
+                      border: 'none',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '50%',
+                      padding: 0
+                    }}
+                    title={isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                  >
+                    {isDarkMode ? <Sun size={16} color="#fbbe21" /> : <Moon size={16} color="#5c4033" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Friendly Hospitality Closed Card */}
+              <div style={{
+                position: 'relative',
+                zIndex: 2,
+                flex: 1,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '1.5rem 1.25rem 2.5rem',
+                boxSizing: 'border-box'
+              }}>
+                <motion.div
+                  initial={{ opacity: 0, y: 18, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                  style={{
+                    width: '100%',
+                    maxWidth: '400px',
+                    padding: '1.75rem 1.4rem 1.65rem',
+                    borderRadius: '28px',
+                    backgroundColor: isDarkMode ? 'rgba(30, 23, 18, 0.94)' : 'rgba(255, 255, 255, 0.95)',
+                    backdropFilter: 'blur(16px)',
+                    border: `1px solid ${isDarkMode ? 'rgba(255, 235, 220, 0.1)' : 'rgba(180, 120, 80, 0.16)'}`,
+                    textAlign: 'center',
+                    boxShadow: isDarkMode
+                      ? '0 24px 50px rgba(0, 0, 0, 0.48)'
+                      : '0 20px 50px rgba(124, 65, 35, 0.12)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '0.95rem'
+                  }}
+                >
+                  {/* Closed Cafe Storefront Artwork */}
+                  <div style={{
+                    width: '100%',
+                    maxWidth: '240px',
+                    aspectRatio: '1 / 1',
+                    borderRadius: '22px',
+                    overflow: 'hidden',
+                    backgroundColor: '#faf6f2',
+                    border: `1px solid ${isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(180, 120, 80, 0.12)'}`,
+                    boxShadow: '0 10px 26px rgba(140, 75, 45, 0.12)'
+                  }}>
+                    <img
+                      src="/assets/cafe-closed.jpg"
+                      alt="Cafe Closed"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  </div>
+
+                  {/* Calm Status Tag */}
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '5px 13px',
+                    borderRadius: '100px',
+                    backgroundColor: isDarkMode ? 'rgba(217, 119, 87, 0.16)' : '#fdf2ed',
+                    color: isDarkMode ? '#f3b39a' : '#b44c33',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.04em',
+                    textTransform: 'uppercase',
+                    border: `1px solid ${isDarkMode ? 'rgba(243, 179, 154, 0.22)' : '#f5d6c8'}`
+                  }}>
+                    <Clock size={12} />
+                    <span>{activeClosedInfo.reason === 'closed_today' ? `Closed on ${activeClosedInfo.day}s` : 'Currently Closed'}</span>
+                  </div>
+
+                  <div>
+                    <h3 style={{
+                      fontSize: '1.32rem',
+                      fontWeight: 800,
+                      color: isDarkMode ? '#fdf8f3' : '#2c1810',
+                      margin: '0 0 0.4rem 0',
+                      letterSpacing: '-0.02em'
+                    }}>
+                      {cafeName} is Closed
+                    </h3>
+                    <p style={{
+                      fontSize: '0.92rem',
+                      color: isDarkMode ? '#cbb8aa' : '#6b5346',
+                      fontWeight: 500,
+                      lineHeight: 1.55,
+                      margin: 0
+                    }}>
+                      {activeClosedInfo.message || `Sorry, we're closed right now. We look forward to serving you soon!`}
+                    </p>
+                  </div>
+
+                  {activeClosedInfo.nextOpen && (
+                    <div style={{
+                      width: '100%',
+                      padding: '0.75rem 1rem',
+                      borderRadius: '14px',
+                      backgroundColor: isDarkMode ? 'rgba(255,255,255,0.04)' : '#f9f5f0',
+                      border: `1px solid ${isDarkMode ? 'rgba(255,255,255,0.08)' : '#ede3d8'}`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      fontSize: '0.84rem',
+                      fontWeight: 600,
+                      color: isDarkMode ? '#e6d7cb' : '#4a3428'
+                    }}>
+                      <Clock size={14} color={isDarkMode ? '#f3b39a' : '#b44c33'} />
+                      <span>
+                        Reopens {activeClosedInfo.nextOpen.isToday ? 'today' : activeClosedInfo.nextOpen.isTomorrow ? `tomorrow (${activeClosedInfo.nextOpen.day})` : activeClosedInfo.nextOpen.day} at {activeClosedInfo.nextOpen.open}
+                      </span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    style={{
+                      marginTop: '0.15rem',
+                      padding: '0.6rem 1.4rem',
+                      borderRadius: '100px',
+                      border: `1px solid ${isDarkMode ? 'rgba(255,255,255,0.14)' : '#e2d5c8'}`,
+                      backgroundColor: isDarkMode ? 'rgba(255,255,255,0.06)' : '#ffffff',
+                      color: isDarkMode ? '#f5ebe1' : '#3d281d',
+                      fontSize: '0.84rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)'
+                    }}
+                  >
+                    Refresh Status
+                  </button>
+                </motion.div>
+              </div>
+            </div>
           ) : servicePausedMessage ? (
             <div style={{
               display: 'flex',
@@ -2597,7 +2863,7 @@ export default function Menu() {
 
         {/* Floating Capsule Cart (Ultra-Premium Gourmet Gradient & Perfectly Horizontally Centered) */}
         <AnimatePresence>
-          {!isLoading && !servicePausedMessage && cartTotalItems > 0 && !selectedItem && (
+          {!isLoading && !activeClosedInfo && !servicePausedMessage && cartTotalItems > 0 && !selectedItem && (
             <div className={styles.floatingCapsuleCartWrap}>
               <motion.div
                 ref={bottomCartRef}
@@ -2669,7 +2935,7 @@ export default function Menu() {
         />
 
         {/* Customer Bottom Navigation Bar (Menu, Cart, History, Profile) */}
-        {!isLoading && !servicePausedMessage && (
+        {!isLoading && !activeClosedInfo && !servicePausedMessage && (
           <CustomerBottomNav
             tableNumber={tableNumber}
             tenantId={tenantId}

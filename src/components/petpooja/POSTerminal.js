@@ -322,6 +322,7 @@ export default function POSTerminal({
   });
   const [actualAmountReceived, setActualAmountReceived] = useState('');
   const [settlementDiscount, setSettlementDiscount] = useState('');
+  const [finalAmountInput, setFinalAmountInput] = useState(null);
   const [settlementDiscountReason, setSettlementDiscountReason] = useState('Customer Concession / Round Off');
   const [settlementSubMethod, setSettlementSubMethod] = useState('Cash');
   const [cashTenderGiven, setCashTenderGiven] = useState('');
@@ -1828,6 +1829,7 @@ export default function POSTerminal({
         setShowPayItemsModal(false);
         setActualAmountReceived('');
         setSettlementDiscount('');
+        setFinalAmountInput(null);
         setCashTenderGiven('');
 
         if (onOrderPlaced) onOrderPlaced(createdOrder);
@@ -1914,6 +1916,7 @@ export default function POSTerminal({
         setPayItemsMethod(effectiveMethod);
         setActualAmountReceived('');
         setSettlementDiscount('');
+        setFinalAmountInput(null);
         setCashTenderGiven('');
         setSelectedItemKeys(new Set());
         setShowPayItemsModal(false);
@@ -1953,6 +1956,7 @@ export default function POSTerminal({
         setSelectedItemKeys(new Set());
         setActualAmountReceived('');
         setSettlementDiscount('');
+        setFinalAmountInput(null);
         setCashTenderGiven('');
 
         if (onOrderPlaced) onOrderPlaced({ tableNumber, _refreshAll: true });
@@ -2088,20 +2092,24 @@ export default function POSTerminal({
 
       // 2. Settle all existing orders on this table (including merged tables)
       const allSettleTables = [String(tableNumber).trim(), ...mergedTables.map(t => String(t).trim())];
-      const finalSettledAmount = actualAmountReceived !== '' ? Number(actualAmountReceived) : grandTotal;
+      const hasOverrideSettled = actualAmountReceived !== '';
+      const finalSettledAmount = hasOverrideSettled ? Number(actualAmountReceived) : grandTotal;
 
       if (tableNumber !== 'Walk-in' && currentTableOrders.length > 0) {
+        const settleBody = {
+          paymentMethod: settleMethod,
+          paymentStatus: 'paid',
+          tenantId: effectiveTenantId,
+          mergedTables: allSettleTables,
+          originalTotal: grandTotal,
+          freeTable: true
+        };
+        if (hasOverrideSettled || balanceDue > 0) {
+          settleBody.settledAmount = finalSettledAmount;
+        }
         await axios.put(
           `${API}/orders/table/${encodeURIComponent(String(tableNumber).trim())}/settle`,
-          {
-            paymentMethod: settleMethod,
-            paymentStatus: 'paid',
-            tenantId: effectiveTenantId,
-            mergedTables: allSettleTables,
-            settledAmount: finalSettledAmount,
-            originalTotal: grandTotal,
-            freeTable: true
-          },
+          settleBody,
           { headers: token ? { 'x-auth-token': token } : {} }
         );
       }
@@ -4320,6 +4328,7 @@ export default function POSTerminal({
                                     setKhataBorrowAmount(0);
                                     setActualAmountReceived('');
                                     setSettlementDiscount('');
+                                    setFinalAmountInput(null);
                                     setCashTenderGiven('');
                                     setSettlementDiscountReason('Quick Counter Concession / Round Off');
                                     setSettlementSubMethod('Cash');
@@ -4417,6 +4426,7 @@ export default function POSTerminal({
                                       setKhataBorrowAmount(0);
                                       setActualAmountReceived('');
                                       setSettlementDiscount('');
+                                      setFinalAmountInput(null);
                                       setCashTenderGiven('');
                                       setSettlementDiscountReason('Customer Concession / Round Off');
                                       setSettlementSubMethod('Cash');
@@ -4564,7 +4574,9 @@ export default function POSTerminal({
 
         // Calculate settlement discount and payable amount
         const discountVal = Math.max(0, Number(settlementDiscount) || 0);
-        const finalPayable = Math.max(0, tenderAmount - discountVal);
+        const finalPayable = finalAmountInput !== null
+          ? (finalAmountInput === '' ? 0 : Math.max(0, Number(finalAmountInput) || 0))
+          : Math.max(0, tenderAmount - discountVal);
 
         const availableTenders = [
           { id: 'Cash', label: 'Cash', icon: Banknote },
@@ -4600,19 +4612,6 @@ export default function POSTerminal({
                   price: Number(it.price) || 0
                 }));
 
-                await axios.post(`${API}/khata`, {
-                  tenantId: effectiveTenantId,
-                  customerName: effName,
-                  customerPhone: effPhone,
-                  totalBill: finalPayable,
-                  paidAmount: paidNowNum,
-                  borrowAmount: borrowDueNum,
-                  notes: khataNotes || `Counter Order${discountVal > 0 ? ` [Discount: ₹${discountVal}]` : ''}`,
-                  items: khataItems
-                }, {
-                  headers: token ? { 'x-auth-token': token, Authorization: `Bearer ${token}` } : {}
-                });
-
                 const orderPayload = {
                   tenantId: effectiveTenantId,
                   tableNumber: 'Walk-in',
@@ -4647,12 +4646,28 @@ export default function POSTerminal({
                 });
                 const createdOrder = res.data?.order || res.data;
 
+                await axios.post(`${API}/khata`, {
+                  tenantId: effectiveTenantId,
+                  orderId: createdOrder?._id || null,
+                  orderNumber: createdOrder?.orderNumber || '',
+                  customerName: effName,
+                  customerPhone: effPhone,
+                  totalBill: finalPayable,
+                  paidAmount: paidNowNum,
+                  borrowAmount: borrowDueNum,
+                  notes: khataNotes || `Counter Order${discountVal > 0 ? ` [Discount: ₹${discountVal}]` : ''}`,
+                  items: khataItems
+                }, {
+                  headers: token ? { 'x-auth-token': token, Authorization: `Bearer ${token}` } : {}
+                });
+
                 setCart([]);
                 setCustomerName('');
                 setCustomerPhone('');
                 setShowPayItemsModal(false);
                 setActualAmountReceived('');
                 setSettlementDiscount('');
+                setFinalAmountInput(null);
                 setCashTenderGiven('');
                 setKhataPaidAmount('0');
                 if (onOrderPlaced) onOrderPlaced(createdOrder);
@@ -4676,20 +4691,6 @@ export default function POSTerminal({
                   price: Number(it.price || it.item?.price) || 0
                 }));
 
-              // 1. Record directly in Khata / Customer Credit Ledger (with final discounted amount)
-              await axios.post(`${API}/khata`, {
-                tenantId: effectiveTenantId,
-                customerName: effName,
-                customerPhone: effPhone,
-                totalBill: finalPayable,
-                paidAmount: paidNowNum,
-                borrowAmount: borrowDueNum,
-                notes: khataNotes || (isPartialKhata ? `Table ${tableNumber} partial dishes (${selectedItemsSummary.count})` : `Table ${tableNumber} order${discountVal > 0 ? ` [Discount: ₹${discountVal}]` : ''}`),
-                items: khataItems
-              }, {
-                headers: token ? { 'x-auth-token': token, Authorization: `Bearer ${token}` } : {}
-              });
-
               if (isPartialKhata) {
                 // PARTIAL ITEM SETTLEMENT: Only mark selected items as paid/khata, DO NOT CLEAR OR FREE TABLE
                 const itemsToPay = selectedItemsSummary.itemsList.map(it => ({
@@ -4697,7 +4698,7 @@ export default function POSTerminal({
                   itemIndex: it.itemIndex
                 }));
 
-                await axios.put(
+                const payRes = await axios.put(
                   `${API}/orders/table/${encodeURIComponent(String(tableNumber).trim())}/pay-items`,
                   {
                     paymentMethod: 'Khata / Borrow',
@@ -4712,6 +4713,22 @@ export default function POSTerminal({
                   { headers: token ? { 'x-auth-token': token, Authorization: `Bearer ${token}` } : {} }
                 );
 
+                const linkedOrder = payRes.data?.updatedOrders?.[0] || currentTableOrders[0];
+                await axios.post(`${API}/khata`, {
+                  tenantId: effectiveTenantId,
+                  orderId: linkedOrder?._id || null,
+                  orderNumber: linkedOrder?.orderNumber || '',
+                  customerName: effName,
+                  customerPhone: effPhone,
+                  totalBill: finalPayable,
+                  paidAmount: paidNowNum,
+                  borrowAmount: borrowDueNum,
+                  notes: khataNotes || `Table ${tableNumber} partial dishes (${selectedItemsSummary.count})`,
+                  items: khataItems
+                }, {
+                  headers: token ? { 'x-auth-token': token, Authorization: `Bearer ${token}` } : {}
+                });
+
                 setShowPayItemsModal(false);
                 setSelectedItemKeys(new Set());
                 setKhataPaidAmount('0');
@@ -4719,6 +4736,7 @@ export default function POSTerminal({
                 setKhataNotes('');
                 setActualAmountReceived('');
                 setSettlementDiscount('');
+                setFinalAmountInput(null);
                 setCashTenderGiven('');
 
                 if (onOrderPlaced) onOrderPlaced({ tableNumber, _refreshAll: true });
@@ -4726,8 +4744,9 @@ export default function POSTerminal({
               } else {
                 // FULL TABLE SETTLEMENT: All items are covered, settle orders on this table & free table
                 const allSettleTables = [String(tableNumber).trim(), ...mergedTables.map(t => String(t).trim())];
+                let settledOrd = currentTableOrders[0] || null;
                 if (tableNumber !== 'Walk-in') {
-                  await axios.put(
+                  const settleRes = await axios.put(
                     `${API}/orders/table/${encodeURIComponent(String(tableNumber).trim())}/settle`,
                     {
                       paymentMethod: 'Khata / Borrow',
@@ -4742,13 +4761,32 @@ export default function POSTerminal({
                     },
                     { headers: token ? { 'x-auth-token': token, Authorization: `Bearer ${token}` } : {} }
                   );
+                  if (settleRes.data?.settledOrders?.length > 0) {
+                    settledOrd = settleRes.data.settledOrders[0];
+                  }
                 }
+
+                await axios.post(`${API}/khata`, {
+                  tenantId: effectiveTenantId,
+                  orderId: settledOrd?._id || null,
+                  orderNumber: settledOrd?.orderNumber || '',
+                  customerName: effName,
+                  customerPhone: effPhone,
+                  totalBill: finalPayable,
+                  paidAmount: paidNowNum,
+                  borrowAmount: borrowDueNum,
+                  notes: khataNotes || `Table ${tableNumber} order${discountVal > 0 ? ` [Discount: ₹${discountVal}]` : ''}`,
+                  items: khataItems
+                }, {
+                  headers: token ? { 'x-auth-token': token, Authorization: `Bearer ${token}` } : {}
+                });
 
                 setCart([]);
                 setCustomerName('');
                 setCustomerPhone('');
                 setActualAmountReceived('');
                 setSettlementDiscount('');
+                setFinalAmountInput(null);
                 setCashTenderGiven('');
                 setKhataPaidAmount('0');
                 setKhataBorrowAmount(0);
@@ -4942,17 +4980,23 @@ export default function POSTerminal({
                       <input
                         type="number"
                         min="0"
-                        max={tenderAmount}
+                        step="any"
                         placeholder={String(tenderAmount)}
-                        value={discountVal > 0 ? (tenderAmount - discountVal) : String(tenderAmount)}
+                        value={finalAmountInput !== null ? finalAmountInput : String(Math.max(0, tenderAmount - discountVal))}
                         onChange={(e) => {
                           const raw = e.target.value;
+                          setFinalAmountInput(raw);
                           if (raw === '') {
                             setSettlementDiscount('');
                           } else {
-                            const pays = Math.max(0, Math.min(tenderAmount, Number(raw) || 0));
+                            const pays = Math.max(0, Number(raw) || 0);
                             const disc = Math.max(0, tenderAmount - pays);
                             setSettlementDiscount(disc > 0 ? String(disc) : '');
+                          }
+                        }}
+                        onBlur={() => {
+                          if (finalAmountInput === '') {
+                            setFinalAmountInput(null);
                           }
                         }}
                         style={{
@@ -4981,6 +5025,7 @@ export default function POSTerminal({
                         value={settlementDiscount || ''}
                         onChange={(e) => {
                           const raw = e.target.value;
+                          setFinalAmountInput(null);
                           if (raw === '') {
                             setSettlementDiscount('');
                           } else {
@@ -5008,13 +5053,13 @@ export default function POSTerminal({
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: currentMethod === 'Cash' ? '7px' : '0px' }}>
                     <button
                       type="button"
-                      onClick={() => setSettlementDiscount('')}
+                      onClick={() => { setFinalAmountInput(null); setSettlementDiscount(''); }}
                       style={{
                         padding: '2px 6px',
                         borderRadius: '5px',
-                        border: discountVal === 0 ? '1px solid #10b981' : '1px solid #cbd5e1',
-                        background: discountVal === 0 ? '#dcfce7' : '#ffffff',
-                        color: discountVal === 0 ? '#065f46' : '#475569',
+                        border: discountVal === 0 && finalPayable === tenderAmount ? '1px solid #10b981' : '1px solid #cbd5e1',
+                        background: discountVal === 0 && finalPayable === tenderAmount ? '#dcfce7' : '#ffffff',
+                        color: discountVal === 0 && finalPayable === tenderAmount ? '#065f46' : '#475569',
                         fontSize: '0.64rem',
                         fontWeight: 700,
                         cursor: 'pointer'
@@ -5028,6 +5073,7 @@ export default function POSTerminal({
                         type="button"
                         onClick={() => {
                           const target = Math.floor(tenderAmount / 50) * 50;
+                          setFinalAmountInput(null);
                           setSettlementDiscount(String(tenderAmount - target));
                         }}
                         style={{
@@ -5050,6 +5096,7 @@ export default function POSTerminal({
                         type="button"
                         onClick={() => {
                           const target = Math.floor(tenderAmount / 10) * 10;
+                          setFinalAmountInput(null);
                           setSettlementDiscount(String(tenderAmount - target));
                         }}
                         style={{
@@ -5074,7 +5121,7 @@ export default function POSTerminal({
                         <button
                           key={amt}
                           type="button"
-                          onClick={() => setSettlementDiscount(String(amt))}
+                          onClick={() => { setFinalAmountInput(null); setSettlementDiscount(String(amt)); }}
                           style={{
                             padding: '2px 6px',
                             borderRadius: '5px',
@@ -5208,6 +5255,7 @@ export default function POSTerminal({
                             justifyContent: 'center'
                           }}>
                             <QRCodeSVG
+                              key={upiString}
                               value={upiString}
                               size={120}
                               level="M"

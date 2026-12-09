@@ -8,6 +8,7 @@ import axios from 'axios';
 import toast from 'react-hot-toast';
 import { API_URL } from '../config/api';
 import { consolidateOrderItems } from './orderConsolidation';
+import { getOrderEffectiveAmount } from './financialTelemetryEngine';
 
 export const generateWhatsappBillText = (order, tenantInfo = null) => {
   if (!order) return '';
@@ -41,9 +42,14 @@ export const generateWhatsappBillText = (order, tenantInfo = null) => {
     order.total ||
     0
   );
-  const tax = Number(order.taxAmount || 0);
-  const discount = Number(order.discountAmount || 0);
-  const total = Number(order.totalAmount || order.finalAmount || order.total || (subtotal + tax - discount));
+  const tax = Math.max(0, Number(order.taxAmount || 0));
+  const discount = Math.max(0, Number(order.discountAmount || 0));
+  const total = getOrderEffectiveAmount({
+    ...order,
+    total: order.total ?? subtotal,
+    taxAmount: tax,
+    discountAmount: discount
+  });
   const payMethod = (order.paymentMethod || 'Cash').toUpperCase();
   const payStatus = (order.paymentStatus || 'Paid').toUpperCase();
 

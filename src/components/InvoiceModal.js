@@ -12,6 +12,7 @@ import { openWhatsappBill, generateWhatsappBillText } from '../utils/whatsappBil
 import { hasModuleAccess, MODULE_KEYS } from '../config/subscriptionPlans';
 import { formatTableBadge } from './common/TableBadge';
 import { consolidateOrderItems } from '../utils/orderConsolidation';
+import { getOrderEffectiveAmount } from '../utils/financialTelemetryEngine';
 
 export default function InvoiceModal({ order, tenantInfo, onClose }) {
   const [invoice, setInvoice] = useState(null);
@@ -66,12 +67,20 @@ export default function InvoiceModal({ order, tenantInfo, onClose }) {
     0
   );
 
-  const taxPercentage = tenantInfo?.settings?.taxPercentage ?? 5;
-  const taxAmount = Number(order.taxAmount || invoice?.taxAmount || Math.round(subtotal * (taxPercentage / 100)));
+  const taxPercentage = tenantInfo?.settings?.taxPercentage ?? 0;
+  const hasExplicitOrderTax = order.taxAmount !== undefined && order.taxAmount !== null;
+  const taxAmount = hasExplicitOrderTax
+    ? Math.max(0, Number(order.taxAmount) || 0)
+    : Math.max(0, Number(invoice?.taxAmount) || 0);
   const cgst = Math.round(taxAmount / 2);
   const sgst = taxAmount - cgst;
-  const discount = Number(order.discountAmount || 0);
-  const grandTotal = Number(order.totalAmount || order.finalAmount || order.total || (subtotal + taxAmount - discount));
+  const discount = Math.max(0, Number(order.discountAmount ?? invoice?.discount ?? 0));
+  const grandTotal = getOrderEffectiveAmount({
+    ...order,
+    total: order.total ?? subtotal,
+    taxAmount,
+    discountAmount: discount
+  });
   const payMethod = (order.paymentMethod || invoice?.paymentMethod || 'Cash').toUpperCase();
   const payStatus = (order.paymentStatus || 'Paid').toUpperCase();
 

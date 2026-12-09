@@ -40,26 +40,78 @@ export function isOrderActive(order) {
   return !isOrderCancelled(order) && !isOrderPaid(order);
 }
 
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/**
+ * Returns YYYY-MM-DD in IST (Asia/Kolkata, 12:00 AM - 11:59:59 PM IST)
+ */
+export function getIstDateKey(dateInput = new Date()) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (isNaN(d.getTime())) return '';
+  const ist = new Date(d.getTime() + IST_OFFSET_MS);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(ist.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Returns IST hour (0-23) for a date/timestamp
+ */
+export function getIstHours(dateInput = new Date()) {
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (isNaN(d.getTime())) return 0;
+  return new Date(d.getTime() + IST_OFFSET_MS).getUTCHours();
+}
+
+/**
+ * Parses a YYYY-MM-DD string into a local Date without UTC midnight shift
+ */
+export function parseYmdLocal(ymd) {
+  if (!ymd) return null;
+  const m = String(ymd).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const parsed = new Date(ymd);
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
+
 /**
  * Returns the effective financial amount of an order
+ * Respects discountAmount even if legacy settledAmount was saved as pre-discount total.
  * @param {Object} order
  * @returns {number}
  */
 export function getOrderEffectiveAmount(order) {
   if (!order) return 0;
+  const discount = Number(order.discountAmount) || 0;
+  const itemsSum = Array.isArray(order.items) && order.items.length > 0
+    ? order.items.reduce((sum, it) => sum + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0)
+    : 0;
+  const rawBase =
+    (typeof order.finalAmount === 'number' && !isNaN(order.finalAmount)) ? order.finalAmount :
+    (typeof order.total === 'number' && !isNaN(order.total)) ? order.total :
+    (typeof order.totalAmount === 'number' && !isNaN(order.totalAmount)) ? order.totalAmount :
+    (typeof order.subTotal === 'number' && !isNaN(order.subTotal)) ? order.subTotal :
+    itemsSum;
+
+  if (discount > 0) {
+    const baseForDisc = itemsSum > 0 && rawBase === 0 ? itemsSum : rawBase;
+    const expectedAfterDiscount = Math.max(0, baseForDisc - discount);
+    if (
+      typeof order.settledAmount === 'number' &&
+      !isNaN(order.settledAmount) &&
+      order.settledAmount >= 0 &&
+      order.settledAmount <= expectedAfterDiscount + 1
+    ) {
+      return order.settledAmount;
+    }
+    return expectedAfterDiscount;
+  }
+
   if (typeof order.settledAmount === 'number' && !isNaN(order.settledAmount) && order.settledAmount > 0) {
     return order.settledAmount;
   }
-  if (typeof order.finalAmount === 'number' && !isNaN(order.finalAmount)) {
-    return order.finalAmount;
-  }
-  if (typeof order.total === 'number' && !isNaN(order.total)) {
-    return order.total;
-  }
-  if (typeof order.totalAmount === 'number' && !isNaN(order.totalAmount)) {
-    return order.totalAmount;
-  }
-  return 0;
+  return rawBase || itemsSum;
 }
 
 /**
@@ -102,16 +154,21 @@ export function computeFinancialTelemetry(orders = [], settings = {}) {
   const activePipelineSales = activeOrders.reduce((sum, o) => sum + getOrderEffectiveAmount(o), 0);
   const cancelledLossValue = cancelledOrders.reduce((sum, o) => sum + getOrderEffectiveAmount(o), 0);
 
-  // 3. Dynamic Tax / GST Engine (Config-driven)
-  const rawRate = settings?.gstRate ?? settings?.taxRate;
-  const gstRate = (rawRate !== undefined && rawRate !== null) ? Number(rawRate) : 5;
-  const isTaxEnabled = settings?.enableTax !== false && settings?.gstEnabled !== false && gstRate > 0;
+  // 3. Dynamic Tax / GST Engine (Only deduct GST when orders actually carry tax or GST is explicitly enabled)
+  const actualOrderTax = completedOrders.reduce((sum, o) => sum + Math.max(0, Number(o.taxAmount) || 0), 0);
+  const rawRate = settings?.gstRate ?? settings?.taxRate ?? settings?.taxPercentage;
+  const explicitTaxEnabled = settings?.enableTax === true || settings?.gstEnabled === true || settings?.enableGst === true;
+  const gstRate = (rawRate !== undefined && rawRate !== null) ? Number(rawRate) : 0;
+  const isTaxEnabled = actualOrderTax > 0 || (explicitTaxEnabled && gstRate > 0);
   const isInclusive = settings?.taxType === 'exclusive' ? false : true;
 
   let taxAmount = 0;
   let netSales = grossSales;
 
-  if (isTaxEnabled && grossSales > 0) {
+  if (actualOrderTax > 0) {
+    taxAmount = Math.round(actualOrderTax);
+    netSales = Math.max(0, grossSales - taxAmount);
+  } else if (isTaxEnabled && grossSales > 0 && gstRate > 0) {
     if (isInclusive) {
       // Inclusive formula: Gross * (rate / (100 + rate))
       taxAmount = Math.round(grossSales * (gstRate / (100 + gstRate)));

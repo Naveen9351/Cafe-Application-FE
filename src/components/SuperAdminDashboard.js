@@ -925,7 +925,7 @@ const SuperAdminDashboard = () => {
             setTenantHistoryLogs(res.data.history || []);
         } catch (err) {
             console.error(err);
-            setTenantHistoryLogs(tenant.subscriptionHistory || []);
+            setTenantHistoryLogs([...(tenant.subscriptionHistory || [])].reverse());
         } finally {
             setLoadingHistory(false);
         }
@@ -4456,16 +4456,16 @@ const SuperAdminDashboard = () => {
                                             </td>
                                         </tr>
                                     ) : (() => {
-                                        // Calculate the single active index from the history logs
+                                        // Logs are newest-first: pick the first (latest) valid un-expired plan as ACTIVE
                                         const now = new Date();
                                         const isSubActive = Boolean(historyTenant?.subscription?.isActive !== false);
                                         let activeIndex = -1;
                                         if (isSubActive) {
-                                            for (let i = tenantHistoryLogs.length - 1; i >= 0; i--) {
+                                            for (let i = 0; i < tenantHistoryLogs.length; i++) {
                                                 const item = tenantHistoryLogs[i];
                                                 const s = (item.status || '').toLowerCase();
                                                 const end = item.endDate ? new Date(item.endDate) : null;
-                                                if (s !== 'deactivated' && s !== 'queued' && s !== 'superseded' && (!end || end >= now)) {
+                                                if (s !== 'deactivated' && s !== 'queued' && s !== 'waiting' && s !== 'superseded' && (!end || end >= now)) {
                                                     activeIndex = i;
                                                     break;
                                                 }

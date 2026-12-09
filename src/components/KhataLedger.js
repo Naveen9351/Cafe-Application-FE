@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import { API_URL } from '../config/api';
 import { useTranslation } from '../utils/translations';
 import { getValidFoodImage } from './AdminPanel';
+import { getIstDateKey } from '../utils/financialTelemetryEngine';
 import { TableRowSkeleton } from './common/SkeletonLoader';
 import styles from './KhataLedger.module.css';
 
@@ -306,27 +307,27 @@ export default function KhataLedger({ menuItems = [], tenantId }) {
     setTimeout(() => setActionMessage(null), 4000);
   };
 
-  // Aggregated Customer Accounts (Person-Centric Running Udhar Profiles)
+  // Aggregated Customer Accounts (Always computes full true outstandingBalance; dateFilter only filters activity visibility)
+  const matchesIstDateFilter = (dateInput, filter) => {
+    if (!filter || filter === 'all') return true;
+    const key = getIstDateKey(dateInput || new Date());
+    const todayKey = getIstDateKey();
+    if (filter === 'today') return key === todayKey;
+    if (filter === '7days') {
+      const past7 = new Date();
+      past7.setDate(past7.getDate() - 6);
+      return key >= getIstDateKey(past7) && key <= todayKey;
+    }
+    if (filter === 'month') {
+      return key.slice(0, 7) === todayKey.slice(0, 7);
+    }
+    return true;
+  };
+
   const customerAccounts = useMemo(() => {
     const map = new Map();
-    const now = new Date();
 
     records.forEach(r => {
-      // Date filter check
-      if (dateFilter !== 'all') {
-        const recDate = new Date(r.createdAt || r.date || Date.now());
-        if (dateFilter === 'today') {
-          const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-          if (recDate < startOfToday) return;
-        } else if (dateFilter === '7days') {
-          const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-          if (recDate < sevenDaysAgo) return;
-        } else if (dateFilter === 'month') {
-          const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-          if (recDate < startOfMonth) return;
-        }
-      }
-
       const phone = String(r.customerPhone || '').trim();
       const name = String(r.customerName || 'Walk-in Guest').trim();
       const cleanPhone = phone.replace(/\D/g, '');
@@ -342,6 +343,7 @@ export default function KhataLedger({ menuItems = [], tenantId }) {
           outstandingBalance: 0,
           entriesCount: 0,
           lastActivity: r.createdAt || r.date,
+          hasActivityInFilter: false,
           transactions: []
         });
       }
@@ -359,13 +361,25 @@ export default function KhataLedger({ menuItems = [], tenantId }) {
       acc.entriesCount += 1;
       acc.transactions.push(r);
 
-      // Keep latest lastActivity
-      if (r.createdAt && new Date(r.createdAt) > new Date(acc.lastActivity || 0)) {
-        acc.lastActivity = r.createdAt;
+      const recInRange = matchesIstDateFilter(r.createdAt || r.date, dateFilter) ||
+        (Array.isArray(r.settlementHistory) && r.settlementHistory.some(sh => matchesIstDateFilter(sh.settledAt, dateFilter)));
+      if (recInRange) {
+        acc.hasActivityInFilter = true;
+      }
+
+      // Keep latest lastActivity (considering settlement repayments too)
+      const latestSettlement = Array.isArray(r.settlementHistory) && r.settlementHistory.length > 0
+        ? r.settlementHistory[r.settlementHistory.length - 1]?.settledAt
+        : null;
+      const candidateActivity = latestSettlement && new Date(latestSettlement) > new Date(r.createdAt || 0)
+        ? latestSettlement
+        : (r.createdAt || r.date);
+      if (candidateActivity && new Date(candidateActivity) > new Date(acc.lastActivity || 0)) {
+        acc.lastActivity = candidateActivity;
       }
     });
 
-    const list = Array.from(map.values());
+    const list = Array.from(map.values()).filter(acc => dateFilter === 'all' || acc.hasActivityInFilter);
 
     return list.sort((a, b) => {
       if (sortBy === 'date_desc') {
@@ -991,21 +1005,12 @@ export default function KhataLedger({ menuItems = [], tenantId }) {
     return true;
   });
 
-  // Filtered transactions list
+  // Filtered transactions list (matches IST dates across purchase and settlement activity)
   const filteredTransactions = records.filter(rec => {
     if (dateFilter !== 'all') {
-      const recDate = new Date(rec.createdAt || rec.date || Date.now());
-      const now = new Date();
-      if (dateFilter === 'today') {
-        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-        if (recDate < startOfToday) return false;
-      } else if (dateFilter === '7days') {
-        const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-        if (recDate < sevenDaysAgo) return false;
-      } else if (dateFilter === 'month') {
-        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-        if (recDate < startOfMonth) return false;
-      }
+      const inRange = matchesIstDateFilter(rec.createdAt || rec.date, dateFilter) ||
+        (Array.isArray(rec.settlementHistory) && rec.settlementHistory.some(sh => matchesIstDateFilter(sh.settledAt, dateFilter)));
+      if (!inRange) return false;
     }
     const q = searchQuery.toLowerCase().trim();
     const matches = !q || (rec.customerName || '').toLowerCase().includes(q) || String(rec.customerPhone || '').includes(q);

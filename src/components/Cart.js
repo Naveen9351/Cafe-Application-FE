@@ -28,6 +28,7 @@ import {
   Zap
 } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import { evaluateOperatingStatus } from "../utils/operatingHours";
 import { GPayIcon, PhonePeIcon, PaytmIcon, BhimIcon, buildUpiUri, buildAppSpecificUpiUri } from "./common/UpiBrandLogos";
 import TableBadge from "./common/TableBadge";
 import TrackOrderBadge from "./common/TrackOrderBadge";
@@ -66,6 +67,13 @@ export default function Cart() {
     const isSuspended = tenantInfo.status === 'inactive' || tenantInfo.status === 'suspended';
     return !isSubActive || isExpired || isSuspended;
   }, [tenantInfo]);
+
+  const cafeClosedStatus = useMemo(
+    () => evaluateOperatingStatus(tenantInfo?.settings?.operatingHours),
+    [tenantInfo]
+  );
+  const isCafeClosed = cafeClosedStatus.isClosed;
+  const isOrderingBlocked = isServicePaused || isCafeClosed;
 
   // Check if cafe owner has configured their direct UPI ID / QR
   const rawOwnerUpi = useMemo(() => {
@@ -168,6 +176,10 @@ export default function Cart() {
       toast.error("⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
       return;
     }
+    if (isCafeClosed) {
+      toast.error(cafeClosedStatus.message || "Sorry, the cafe is currently closed.");
+      return;
+    }
 
     const isVerificationRequired = tenantInfo?.settings?.enableCustomerOtp !== false;
     // 1. Validate Customer Verification if required
@@ -262,6 +274,10 @@ export default function Cart() {
   const executeRazorpayCheckout = async (activeCustomer = customer) => {
     if (isServicePaused) {
       toast.error("⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
+      return;
+    }
+    if (isCafeClosed) {
+      toast.error(cafeClosedStatus.message || "Sorry, the cafe is currently closed.");
       return;
     }
 
@@ -440,6 +456,10 @@ export default function Cart() {
       toast.error("⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
       return;
     }
+    if (isCafeClosed) {
+      toast.error(cafeClosedStatus.message || "Sorry, the cafe is currently closed.");
+      return;
+    }
     setIsPlacing(true);
     const toastId = toast.loading("Confirming your order with kitchen...");
     try {
@@ -518,6 +538,14 @@ export default function Cart() {
   };
 
   const handlePlaceOrder = () => {
+    if (isServicePaused) {
+      toast.error("⚠️ QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.");
+      return;
+    }
+    if (isCafeClosed) {
+      toast.error(cafeClosedStatus.message || "Sorry, the cafe is currently closed.");
+      return;
+    }
     const isVerificationRequired = tenantInfo?.settings?.enableCustomerOtp !== false;
     if (isVerificationRequired && !customer?.verified) {
       setIsVerificationOpen(true);
@@ -635,8 +663,8 @@ export default function Cart() {
         {/* Cart Content Body */}
         <div style={{ padding: '16px 18px 0 18px', display: 'flex', flexDirection: 'column', gap: '16px', flex: 1 }}>
 
-        {/* Ordering Service Paused Warning Banner */}
-        {isServicePaused && (
+        {/* Ordering Service Paused / Friendly Cafe Closed Card */}
+        {isServicePaused ? (
           <div style={{
             padding: '1.25rem 1rem',
             borderRadius: '16px',
@@ -655,6 +683,55 @@ export default function Cart() {
             </div>
             <div style={{ fontSize: '0.84rem', color: isDarkMode ? '#fdba74' : '#c2410c', fontWeight: 500, lineHeight: 1.45 }}>
               QR ordering service for this restaurant is temporarily paused. Please contact the staff at the counter.
+            </div>
+          </div>
+        ) : isCafeClosed && (
+          <div style={{
+            padding: '1rem',
+            borderRadius: '18px',
+            backgroundColor: isDarkMode ? '#1e1712' : '#fdf9f5',
+            border: `1px solid ${isDarkMode ? 'rgba(255, 235, 220, 0.1)' : '#ecdcd0'}`,
+            boxShadow: isDarkMode ? '0 10px 26px rgba(0, 0, 0, 0.35)' : '0 8px 24px rgba(124, 65, 35, 0.08)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.9rem'
+          }}>
+            <div style={{
+              width: '74px',
+              height: '74px',
+              borderRadius: '14px',
+              overflow: 'hidden',
+              flexShrink: 0,
+              backgroundColor: '#faf6f2',
+              border: `1px solid ${isDarkMode ? 'rgba(255,255,255,0.08)' : '#eee0d4'}`
+            }}>
+              <img
+                src="/assets/cafe-closed.jpg"
+                alt="Cafe Closed"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            </div>
+            <div style={{ flex: 1, textAlign: 'left' }}>
+              <div style={{
+                display: 'inline-block',
+                fontSize: '0.7rem',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+                color: isDarkMode ? '#f3b39a' : '#b44c33',
+                marginBottom: '2px'
+              }}>
+                Currently Closed
+              </div>
+              <div style={{ fontSize: '0.96rem', fontWeight: 800, color: isDarkMode ? '#fdf8f3' : '#2c1810', marginBottom: '3px' }}>
+                {tenantInfo?.name || 'Cafe'} is Closed
+              </div>
+              <div style={{ fontSize: '0.82rem', color: isDarkMode ? '#cbb8aa' : '#6b5346', fontWeight: 500, lineHeight: 1.4 }}>
+                {cafeClosedStatus.message}
+                {cafeClosedStatus.nextOpen && (
+                  <span> Reopens {cafeClosedStatus.nextOpen.isToday ? 'today' : cafeClosedStatus.nextOpen.isTomorrow ? `tomorrow (${cafeClosedStatus.nextOpen.day})` : cafeClosedStatus.nextOpen.day} at {cafeClosedStatus.nextOpen.open}.</span>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1117,24 +1194,24 @@ export default function Cart() {
 
                 {/* Action Button: Dynamic based on chosen Payment Method */}
                 <motion.button
-                  whileHover={!isPlacing && !isServicePaused ? { scale: 1.02 } : {}}
-                  whileTap={!isPlacing && !isServicePaused ? { scale: 0.96 } : {}}
-                  disabled={isPlacing || isServicePaused}
+                  whileHover={!isPlacing && !isOrderingBlocked ? { scale: 1.02 } : {}}
+                  whileTap={!isPlacing && !isOrderingBlocked ? { scale: 0.96 } : {}}
+                  disabled={isPlacing || isOrderingBlocked}
                   onClick={handlePlaceOrder}
                   className={styles.checkoutBtn}
                   style={{
-                    background: isServicePaused
+                    background: isOrderingBlocked
                       ? '#94a3b8'
                       : (paymentMethod === 'UPI'
                         ? `linear-gradient(135deg, ${theme.accent}, #c2410c)`
                         : `linear-gradient(135deg, #16a34a, #15803d)`),
-                    boxShadow: isServicePaused
+                    boxShadow: isOrderingBlocked
                       ? 'none'
                       : (paymentMethod === 'UPI'
                         ? `0 4px 18px ${theme.accentGlow}`
                         : `0 4px 18px rgba(22, 163, 74, 0.35)`),
-                    cursor: (isPlacing || isServicePaused) ? 'not-allowed' : 'pointer',
-                    opacity: isServicePaused ? 0.7 : 1,
+                    cursor: (isPlacing || isOrderingBlocked) ? 'not-allowed' : 'pointer',
+                    opacity: isOrderingBlocked ? 0.7 : 1,
                     marginTop: '1.25rem',
                     display: 'flex',
                     alignItems: 'center',
@@ -1148,8 +1225,10 @@ export default function Cart() {
                       ? "Placing Your Order..."
                       : isServicePaused
                         ? "Ordering Temporarily Paused"
-                        : paymentMethod === 'UPI'
-                          ? `Pay via UPI • ₹${Math.round(total)}`
+                        : isCafeClosed
+                          ? "Cafe is Closed"
+                          : paymentMethod === 'UPI'
+                            ? `Pay via UPI • ₹${Math.round(total)}`
                           : `Place Order (Cash) • ₹${Math.round(total)}`}
                   </span>
                 </motion.button>

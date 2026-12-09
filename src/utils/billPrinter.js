@@ -5,6 +5,7 @@
  */
 
 import { consolidateOrderItems } from './orderConsolidation';
+import { getOrderEffectiveAmount } from './financialTelemetryEngine';
 
 export const printOrderBill = (order, tenantName = 'DINEVIQ CAFE & BISTRO') => {
   if (!order) return;
@@ -35,9 +36,14 @@ export const printOrderBill = (order, tenantName = 'DINEVIQ CAFE & BISTRO') => {
     order.total || 
     0
   );
-  const tax = Number(order.taxAmount || 0);
-  const discount = Number(order.discountAmount || 0);
-  const total = Number(order.totalAmount || order.finalAmount || order.total || subtotal);
+  const tax = Math.max(0, Number(order.taxAmount || 0));
+  const discount = Math.max(0, Number(order.discountAmount || 0));
+  const total = getOrderEffectiveAmount({
+    ...order,
+    total: order.total ?? subtotal,
+    taxAmount: tax,
+    discountAmount: discount
+  });
   const payMethod = (order.paymentMethod || 'Cash').toUpperCase();
   const payStatus = (order.paymentStatus || 'Paid').toUpperCase();
 
@@ -158,7 +164,7 @@ export const printOrderBill = (order, tenantName = 'DINEVIQ CAFE & BISTRO') => {
         ` : ''}
         ${tax > 0 ? `
           <div class="flex-between" style="color: #4b5563;">
-            <span>Taxes & GST (5%):</span>
+            <span>Taxes & GST:</span>
             <span>+₹${tax}</span>
           </div>
         ` : `

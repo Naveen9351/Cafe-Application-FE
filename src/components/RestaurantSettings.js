@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Building2, Clock, CreditCard,
   Upload, Trash2, CheckCircle, Info, X, ShieldCheck, Check, Sparkles, BookOpen,
@@ -63,6 +63,32 @@ const AVAILABLE_PLANS = [
     ]
   }
 ];
+
+const getConfigSnapshot = (f, logoVal) => JSON.stringify({
+  restaurantName: String(f.restaurantName || ''),
+  storeAddress: String(f.storeAddress || ''),
+  primaryPhone: String(f.primaryPhone || ''),
+  publicEmail: String(f.publicEmail || ''),
+  gstNumber: String(f.gstNumber || ''),
+  profitMargin: Number(f.profitMargin) || 40,
+  enableEstimatedPrepTime: Boolean(f.enableEstimatedPrepTime),
+  enableKhata: Boolean(f.enableKhata),
+  enableCustomerOtp: f.enableCustomerOtp !== false,
+  enableNightMenu: Boolean(f.enableNightMenu),
+  nightMenuStart: String(f.nightMenuStart || '22:00'),
+  nightMenuEnd: String(f.nightMenuEnd || '05:00'),
+  language: String(f.language || 'en'),
+  upiId: String(f.upiId || ''),
+  upiPayeeName: String(f.upiPayeeName || ''),
+  enableDirectUpi: f.enableDirectUpi !== false,
+  operatingHours: (Array.isArray(f.operatingHours) ? f.operatingHours : []).map(h => ({
+    day: h.day || '',
+    enabled: Boolean(h.enabled),
+    open: h.open || '',
+    close: h.close || ''
+  })),
+  logo: String(logoVal || '')
+});
 
 export default function RestaurantSettings({ tenantInfo, onSave }) {
   const [activeSection, setActiveSection] = useState('all');
@@ -331,6 +357,11 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
   };
   const [selectedBank, setSelectedBank] = useState('HDFC Bank');
   const [paymentReceipt, setPaymentReceipt] = useState(null);
+  const [isSavingUpi, setIsSavingUpi] = useState(false);
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState(null);
+  const justSavedRef = useRef(false);
+  const syncSnapshotOnNextRenderRef = useRef(false);
 
   const [form, setForm] = useState({
     restaurantName: tenantInfo?.name || tenantInfo?.businessName || '',
@@ -350,7 +381,9 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
     upiPayeeName: tenantInfo?.settings?.upiPayeeName || tenantInfo?.name || '',
     enableDirectUpi: tenantInfo?.settings?.enableDirectUpi !== false,
     language: tenantInfo?.settings?.language || 'en',
-    operatingHours: tenantInfo?.settings?.operatingHours || [
+    operatingHours: (Array.isArray(tenantInfo?.settings?.operatingHours) && tenantInfo.settings.operatingHours.length > 0)
+      ? tenantInfo.settings.operatingHours
+      : [
       { day: 'Monday', enabled: true, open: '09:00 AM', close: '10:00 PM' },
       { day: 'Tuesday', enabled: true, open: '09:00 AM', close: '10:00 PM' },
       { day: 'Wednesday', enabled: true, open: '09:00 AM', close: '10:00 PM' },
@@ -363,6 +396,10 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
 
   useEffect(() => {
     if (tenantInfo) {
+      if (justSavedRef.current) {
+        justSavedRef.current = false;
+        syncSnapshotOnNextRenderRef.current = true;
+      }
       setForm(prev => ({
         ...prev,
         restaurantName: tenantInfo.name || tenantInfo.businessName || prev.restaurantName,
@@ -377,11 +414,23 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
         upiId: tenantInfo.settings?.upiId || '',
         upiPayeeName: tenantInfo.settings?.upiPayeeName || tenantInfo.name || '',
         enableDirectUpi: tenantInfo.settings?.enableDirectUpi !== false,
-        operatingHours: tenantInfo.settings?.operatingHours || prev.operatingHours,
+        operatingHours: (Array.isArray(tenantInfo.settings?.operatingHours) && tenantInfo.settings.operatingHours.length > 0)
+          ? tenantInfo.settings.operatingHours
+          : prev.operatingHours,
       }));
       if (tenantInfo.logo) setLogoPreview(tenantInfo.logo);
     }
   }, [tenantInfo]);
+
+  useEffect(() => {
+    if (syncSnapshotOnNextRenderRef.current) {
+      syncSnapshotOnNextRenderRef.current = false;
+      setSavedSnapshot(getConfigSnapshot(form, logoPreview));
+    }
+  }, [form, logoPreview]);
+
+  const currentSnapshot = useMemo(() => getConfigSnapshot(form, logoPreview), [form, logoPreview]);
+  const isConfigSaved = !isSavingConfig && savedSnapshot !== null && currentSnapshot === savedSnapshot;
 
   const handleCopyMondayToAll = () => {
     const monday = form.operatingHours[0];
@@ -402,16 +451,15 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
     let isNowEnabled = false;
     setForm(prev => {
       const updated = [...prev.operatingHours];
-      updated[idx].enabled = !updated[idx].enabled;
+      const nextEnabled = !updated[idx].enabled;
       dayName = updated[idx].day || `Day ${idx + 1}`;
-      isNowEnabled = updated[idx].enabled;
-      if (!updated[idx].enabled) {
-        updated[idx].open = 'Closed for Business';
-        updated[idx].close = '';
-      } else {
-        updated[idx].open = '09:00 AM';
-        updated[idx].close = '10:00 PM';
-      }
+      isNowEnabled = nextEnabled;
+      updated[idx] = {
+        ...updated[idx],
+        enabled: nextEnabled,
+        open: nextEnabled ? '09:00 AM' : 'Closed for Business',
+        close: nextEnabled ? '10:00 PM' : ''
+      };
       return { ...prev, operatingHours: updated };
     });
     toast.success(`${dayName} schedule updated (${isNowEnabled ? 'Open' : 'Closed'})`);
@@ -494,6 +542,7 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
 
   const handleSave = async (e) => {
     if (e) e.preventDefault();
+    if (isSavingConfig || isConfigSaved) return;
     if (form.primaryPhone && !/^[0-9]{10}$/.test(form.primaryPhone.trim())) {
       toast.error('Primary phone must be a valid 10-digit mobile number');
       return;
@@ -517,19 +566,73 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
       operatingHours: form.operatingHours
     };
 
-    if (onSave) {
-      try {
+    setIsSavingConfig(true);
+    justSavedRef.current = true;
+    try {
+      if (onSave) {
         await onSave(payload);
-      } catch (err) {
-        console.error('Error saving in onSave callback:', err);
+      }
+      setSavedSnapshot(getConfigSnapshot(form, logoPreview));
+      toast.success('Restaurant configuration saved successfully! ⚙️');
+    } catch (err) {
+      justSavedRef.current = false;
+      console.error('Error saving in onSave callback:', err);
+      toast.error(err.response?.data?.error || err.message || 'Failed to save configuration');
+    } finally {
+      setIsSavingConfig(false);
+    }
+  };
+
+  const handleSaveUpiSettings = async () => {
+    const cleanUpiId = (form.upiId || '').trim();
+    const cleanPayee = (form.upiPayeeName || '').trim();
+
+    if (cleanUpiId) {
+      const check = validateUpiId(cleanUpiId);
+      if (!check.isValid) {
+        toast.error(check.reason || 'Please enter a valid UPI ID (e.g., 9351862675@paytm)');
+        return;
       }
     }
-    toast.success('Restaurant configuration saved successfully! ⚙️');
+
+    setIsSavingUpi(true);
+    try {
+      const payload = {
+        upiId: cleanUpiId,
+        upiPayeeName: cleanPayee || form.restaurantName || tenantInfo?.name || '',
+        enableDirectUpi: true
+      };
+      if (onSave) {
+        await onSave(payload);
+      } else {
+        const token = localStorage.getItem('token');
+        const rawTid = tenantInfo?._id || tenantInfo?.id;
+        const tid = typeof rawTid === 'object' && rawTid !== null ? (rawTid._id || rawTid.id) : rawTid;
+        if (token && tid) {
+          await axios.put(`${API_URL}/tenants/${tid}`, payload, {
+            headers: { 'x-auth-token': token }
+          });
+        }
+      }
+      setForm(prev => ({
+        ...prev,
+        upiId: cleanUpiId,
+        upiPayeeName: payload.upiPayeeName,
+        enableDirectUpi: true
+      }));
+      toast.success('UPI settings saved! Dynamic QR updated across POS.');
+    } catch (err) {
+      console.error('Error saving UPI settings:', err);
+      toast.error(err.response?.data?.error || err.message || 'Failed to save UPI settings');
+    } finally {
+      setIsSavingUpi(false);
+    }
   };
 
   const handleDiscard = () => {
     if (tenantInfo) {
-      setForm({
+      setForm(prev => ({
+        ...prev,
         restaurantName: tenantInfo.name || tenantInfo.businessName || '',
         gstNumber: tenantInfo.gstNumber || '',
         storeAddress: tenantInfo.address || '',
@@ -538,8 +641,13 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
         enableEstimatedPrepTime: tenantInfo.settings?.enableEstimatedPrepTime || false,
         enableKhata: tenantInfo.settings?.enableKhata || false,
         enableCustomerOtp: tenantInfo.settings?.enableCustomerOtp !== undefined ? tenantInfo.settings.enableCustomerOtp : true,
-        operatingHours: tenantInfo.settings?.operatingHours || form.operatingHours
-      });
+        upiId: tenantInfo.settings?.upiId || '',
+        upiPayeeName: tenantInfo.settings?.upiPayeeName || tenantInfo.name || '',
+        enableDirectUpi: tenantInfo.settings?.enableDirectUpi !== false,
+        operatingHours: (Array.isArray(tenantInfo.settings?.operatingHours) && tenantInfo.settings.operatingHours.length > 0)
+          ? tenantInfo.settings.operatingHours
+          : prev.operatingHours
+      }));
       if (tenantInfo.logo) setLogoPreview(tenantInfo.logo);
     }
     toast('Changes reset to saved identity', { icon: '↩️' });
@@ -810,7 +918,7 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
                       const val = e.target.value;
                       setForm(prev => {
                         const updated = [...prev.operatingHours];
-                        updated[idx].open = val;
+                        updated[idx] = { ...updated[idx], open: val };
                         return { ...prev, operatingHours: updated };
                       });
                     }}
@@ -824,7 +932,7 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
                       const val = e.target.value;
                       setForm(prev => {
                         const updated = [...prev.operatingHours];
-                        updated[idx].close = val;
+                        updated[idx] = { ...updated[idx], close: val };
                         return { ...prev, operatingHours: updated };
                       });
                     }}
@@ -1143,7 +1251,32 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
   );
 
   const renderSubscription = () => {
-    const historyList = tenantInfo?.subscriptionHistory || [];
+    const rawHistory = tenantInfo?.subscriptionHistory || [];
+    const now = new Date();
+    const isSubActive = Boolean(tenantInfo?.subscription?.isActive !== false);
+    let activeIdx = -1;
+    if (isSubActive) {
+      for (let i = rawHistory.length - 1; i >= 0; i--) {
+        const item = rawHistory[i];
+        const s = (item.status || '').toLowerCase();
+        const end = item.endDate ? new Date(item.endDate) : null;
+        if (s !== 'deactivated' && s !== 'queued' && s !== 'waiting' && s !== 'superseded' && (!end || end >= now)) {
+          activeIdx = i;
+          break;
+        }
+      }
+    }
+    const normalizedHistory = rawHistory.map((item, i) => {
+      const s = (item.status || '').toLowerCase();
+      let displayStatus = 'EXPIRED';
+      if (s === 'deactivated') displayStatus = 'DEACTIVATED';
+      else if (s === 'queued' || s === 'waiting') displayStatus = 'WAITING';
+      else if (s === 'superseded') displayStatus = 'SUPERSEDED';
+      else if (i === activeIdx) displayStatus = 'ACTIVE';
+      return { ...item, displayStatus };
+    });
+    // Latest / last plan at the top
+    const historyList = [...normalizedHistory].reverse();
     const pageSize = 5;
     const totalPages = Math.ceil(historyList.length / pageSize) || 1;
     const safePage = Math.min(Math.max(1, subHistoryPage), totalPages);
@@ -1210,8 +1343,19 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
                       <td style={{ fontWeight: 500 }}>{item.plan}</td>
                       <td>₹{item.price}</td>
                       <td>
-                        <span className={styles.statusActive}>
-                          {item.status?.toUpperCase()}
+                        <span
+                          className={styles.statusActive}
+                          style={
+                            item.displayStatus === 'ACTIVE'
+                              ? undefined
+                              : item.displayStatus === 'WAITING'
+                                ? { background: '#fef3c7', color: '#92400e', borderColor: '#fde68a' }
+                                : item.displayStatus === 'DEACTIVATED'
+                                  ? { background: '#fee2e2', color: '#dc2626', borderColor: '#fecaca' }
+                                  : { background: '#f1f5f9', color: '#64748b', borderColor: '#e2e8f0' }
+                          }
+                        >
+                          {item.displayStatus}
                         </span>
                       </td>
                       <td style={{ color: '#64748b' }}>
@@ -1414,7 +1558,8 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
 
                 <button
                   type="button"
-                  onClick={handleSave}
+                  onClick={handleSaveUpiSettings}
+                  disabled={isSavingUpi}
                   className={styles.saveBtn}
                   style={{
                     background: 'linear-gradient(135deg, #059669, #047857)',
@@ -1422,10 +1567,12 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
                     borderRadius: '8px',
                     height: '38px',
                     whiteSpace: 'nowrap',
-                    fontWeight: 500
+                    fontWeight: 500,
+                    opacity: isSavingUpi ? 0.7 : 1,
+                    cursor: isSavingUpi ? 'not-allowed' : 'pointer'
                   }}
                 >
-                  <Check size={14} /> Save UPI Settings
+                  <Check size={14} /> {isSavingUpi ? 'Saving...' : 'Save UPI Settings'}
                 </button>
               </div>
 
@@ -1708,8 +1855,48 @@ export default function RestaurantSettings({ tenantInfo, onSave }) {
           <button type="button" className={styles.discardBtn} onClick={handleDiscard}>
             <RefreshCw size={13} /> Discard Changes
           </button>
-          <button type="button" className={styles.saveBtn} onClick={handleSave}>
-            <Check size={13} /> Save Configuration
+          <button
+            type="button"
+            className={`${styles.saveBtn} ${isSavingConfig ? styles.saveBtnSaving : ''} ${isConfigSaved ? styles.saveBtnSaved : ''}`}
+            onClick={handleSave}
+            disabled={isSavingConfig || isConfigSaved}
+          >
+            <AnimatePresence mode="wait" initial={false}>
+              {isSavingConfig ? (
+                <motion.span
+                  key="saving"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.15 }}
+                  className={styles.saveBtnInner}
+                >
+                  <RefreshCw size={13} className={styles.spinIcon} /> Saving...
+                </motion.span>
+              ) : isConfigSaved ? (
+                <motion.span
+                  key="saved"
+                  initial={{ opacity: 0, scale: 0.72 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.85 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+                  className={styles.saveBtnInner}
+                >
+                  <CheckCircle2 size={14} /> Saved
+                </motion.span>
+              ) : (
+                <motion.span
+                  key="save"
+                  initial={{ opacity: 0, y: -4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 4 }}
+                  transition={{ duration: 0.15 }}
+                  className={styles.saveBtnInner}
+                >
+                  <Check size={13} /> Save Configuration
+                </motion.span>
+              )}
+            </AnimatePresence>
           </button>
         </div>
       </div>
