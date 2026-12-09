@@ -21,6 +21,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import styles from './petpooja/OrdersManagement.module.css';
 import { API_URL as API } from '../config/api';
+import { getIstDateKey } from '../utils/financialTelemetryEngine';
 
 export default function SalesSummary() {
   const [rows, setRows] = useState([]);
@@ -238,7 +239,7 @@ export default function SalesSummary() {
       setStartDate('');
       setEndDate('');
     } else if (!startDate && !endDate) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getIstDateKey();
       setStartDate(today);
       setEndDate(today);
     }
@@ -1013,7 +1014,7 @@ export default function SalesSummary() {
                         setDraftStartDate('');
                         setDraftEndDate('');
                       } else if (!draftStartDate && !draftEndDate) {
-                        const today = new Date().toISOString().slice(0, 10);
+                        const today = getIstDateKey();
                         setDraftStartDate(today);
                         setDraftEndDate(today);
                       }

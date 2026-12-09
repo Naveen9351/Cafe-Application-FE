@@ -19,6 +19,7 @@ export const printDayCloseZReport = (reportData, format = 'thermal') => {
     cardSales = 0,
     khataCredit = 0,
     khataRecovered = 0,
+    khataRecoveredDigital = 0,
     expectedCash = 0,
     actualCash = 0,
     cashVariance = 0,
@@ -224,6 +225,11 @@ export const printDayCloseZReport = (reportData, format = 'thermal') => {
       <div class="row">
         <span>Khata Cash Recovered:</span>
         <span class="font-bold" style="color: #16a34a;">+₹${khataRecovered.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+      </div>` : ''}
+      ${khataRecoveredDigital > 0 ? `
+      <div class="row">
+        <span>Khata UPI/Card Recovered:</span>
+        <span class="font-bold" style="color: #2563eb;">+₹${khataRecoveredDigital.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
       </div>` : ''}
 
       <div class="divider-single"></div>

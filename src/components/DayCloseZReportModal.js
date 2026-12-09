@@ -17,6 +17,7 @@ import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
 import styles from './DayCloseZReportModal.module.css';
 import { printDayCloseZReport } from '../utils/zReportPrinter';
+import { getOrderEffectiveAmount, getIstDateKey } from '../utils/financialTelemetryEngine';
 
 export default function DayCloseZReportModal({
   isOpen,
@@ -26,31 +27,22 @@ export default function DayCloseZReportModal({
   tenantInfo = null,
   categoriesData = []
 }) {
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = useMemo(() => getIstDateKey(), []);
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [openingFloat, setOpeningFloat] = useState(1000);
   const [actualCash, setActualCash] = useState('');
   const [notes, setNotes] = useState('');
 
-  // Filter orders for the selected date
+  // Filter orders for the selected date (IST calendar day)
   const dayOrders = useMemo(() => {
     return allOrders.filter(ord => {
       if (!ord.createdAt) return false;
-      const dStr = new Date(ord.createdAt).toISOString().slice(0, 10);
-      return dStr === selectedDate;
+      return getIstDateKey(ord.createdAt) === selectedDate;
     });
   }, [allOrders, selectedDate]);
 
-  // Robust order amount resolver
-  const getOrderAmount = (ord) => {
-    if (!ord) return 0;
-    const val = Number(ord.settledAmount || ord.finalAmount || ord.total || ord.totalAmount || ord.subTotal);
-    if (!isNaN(val) && val > 0) return val;
-    if (Array.isArray(ord.items) && ord.items.length > 0) {
-      return ord.items.reduce((sum, it) => sum + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0);
-    }
-    return 0;
-  };
+  // Robust order amount resolver (Single Source of Truth)
+  const getOrderAmount = (ord) => getOrderEffectiveAmount(ord);
 
   const completedOrders = useMemo(() => {
     return dayOrders.filter(o => o.status === 'completed');
@@ -74,7 +66,7 @@ export default function DayCloseZReportModal({
       const amt = getOrderAmount(ord);
       gross += amt;
       tax += Number(ord.taxAmount || 0);
-      net += Number(ord.subTotal || (amt - (Number(ord.taxAmount) || 0)));
+      net += Math.max(0, amt - (Number(ord.taxAmount) || 0));
 
       const method = (ord.paymentMethod || 'Cash').toLowerCase();
       if (method.includes('upi') || method.includes('gpay')) {
@@ -88,34 +80,55 @@ export default function DayCloseZReportModal({
       }
     });
 
-    // Check khata settlements on this date
+    // Check khata settlements on this IST date (excluding initial 'Paid at purchase' already on Order)
     let khataRecovered = 0;
+    let khataRecoveredCash = 0;
+    let khataRecoveredDigital = 0;
     khataRecords.forEach(k => {
-      if (k.transactions && Array.isArray(k.transactions)) {
+      if (Array.isArray(k.settlementHistory)) {
+        k.settlementHistory.forEach(sh => {
+          if (sh.notes === 'Paid at purchase') return;
+          const shDate = sh.settledAt ? getIstDateKey(sh.settledAt) : '';
+          if (shDate === selectedDate) {
+            const amt = Number(sh.amount || 0);
+            khataRecovered += amt;
+            const pm = String(sh.paymentMethod || 'cash').toLowerCase();
+            if (pm === 'cash') {
+              khataRecoveredCash += amt;
+            } else {
+              khataRecoveredDigital += amt;
+            }
+          }
+        });
+      } else if (Array.isArray(k.transactions)) {
         k.transactions.forEach(t => {
           if (t.type === 'settle' || t.type === 'payment') {
-            const tDate = t.date ? new Date(t.date).toISOString().slice(0, 10) : '';
+            const tDate = t.date ? getIstDateKey(t.date) : '';
             if (tDate === selectedDate) {
-              khataRecovered += Number(t.amount || 0);
+              const amt = Number(t.amount || 0);
+              khataRecovered += amt;
+              khataRecoveredCash += amt;
             }
           }
         });
       }
     });
 
-    const expectedCashInDrawer = Number(openingFloat || 0) + cash + khataRecovered;
+    const expectedCashInDrawer = Number(openingFloat || 0) + cash + khataRecoveredCash;
     const actualCashNum = actualCash !== '' ? Number(actualCash) : expectedCashInDrawer;
     const variance = actualCashNum - expectedCashInDrawer;
 
     return {
       gross,
-      net: net > 0 ? net : gross - tax,
+      net: Math.max(0, gross - tax),
       tax,
       cash,
       upi,
       card,
       khata,
       khataRecovered,
+      khataRecoveredCash,
+      khataRecoveredDigital,
       expectedCashInDrawer,
       actualCashNum,
       variance,
@@ -143,7 +156,8 @@ export default function DayCloseZReportModal({
       upiSales: financials.upi,
       cardSales: financials.card,
       khataCredit: financials.khata,
-      khataRecovered: financials.khataRecovered,
+      khataRecovered: financials.khataRecoveredCash,
+      khataRecoveredDigital: financials.khataRecoveredDigital,
       expectedCash: financials.expectedCashInDrawer,
       actualCash: actualCash !== '' ? Number(actualCash) : financials.expectedCashInDrawer,
       cashVariance: currentVariance,
@@ -172,7 +186,8 @@ export default function DayCloseZReportModal({
       upiSales: financials.upi,
       cardSales: financials.card,
       khataCredit: financials.khata,
-      khataRecovered: financials.khataRecovered,
+      khataRecovered: financials.khataRecoveredCash,
+      khataRecoveredDigital: financials.khataRecoveredDigital,
       expectedCash: financials.expectedCashInDrawer,
       actualCash: actualCash !== '' ? Number(actualCash) : financials.expectedCashInDrawer,
       cashVariance: currentVariance,
@@ -210,12 +225,13 @@ export default function DayCloseZReportModal({
         ['UPI / Dynamic QR', financials.upi],
         ['Credit / Debit Cards', financials.card],
         ['Customer Khata Credit Extended', financials.khata],
-        ['Khata Cash Recovered', financials.khataRecovered],
+        ['Khata Cash Recovered', financials.khataRecoveredCash],
+        ['Khata Digital (UPI/Card) Recovered', financials.khataRecoveredDigital],
         ['', ''],
         ['CASH DRAWER RECONCILIATION', 'AMOUNT (INR)'],
         ['Opening Cash Float', Number(openingFloat || 0)],
         ['(+) Cash Sales Collected', financials.cash],
-        ['(+) Khata Cash Recovered', financials.khataRecovered],
+        ['(+) Khata Cash Recovered', financials.khataRecoveredCash],
         ['(=) Expected Cash in Drawer', financials.expectedCashInDrawer],
         ['Actual Counted Cash', actualCash !== '' ? Number(actualCash) : financials.expectedCashInDrawer],
         ['Cash Variance', currentVariance],
@@ -259,7 +275,7 @@ export default function DayCloseZReportModal({
   const getQuickYesterday = () => {
     const y = new Date();
     y.setDate(y.getDate() - 1);
-    return y.toISOString().slice(0, 10);
+    return getIstDateKey(y);
   };
 
   return (
@@ -410,7 +426,7 @@ export default function DayCloseZReportModal({
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.82rem', padding: '6px 0', borderTop: '1px dashed #e2e8f0', marginBottom: '8px' }}>
               <span style={{ color: '#64748b' }}>
-                Float (₹{openingFloat}) + Cash Sales (₹{financials.cash}) {financials.khataRecovered > 0 ? `+ Khata Settled (₹${financials.khataRecovered})` : ''} =
+                Float (₹{openingFloat}) + Cash Sales (₹{financials.cash}) {financials.khataRecoveredCash > 0 ? `+ Khata Cash Settled (₹${financials.khataRecoveredCash})` : ''} =
               </span>
               <strong style={{ color: '#0f172a' }}>
                 Expected Cash: ₹{financials.expectedCashInDrawer.toLocaleString('en-IN')}

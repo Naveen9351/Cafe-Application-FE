@@ -87,19 +87,77 @@
   font-size: 0.75rem;
   font-weight: 600;
   padding: 0.5rem 1.15rem;
+  min-width: 156px;
   border-radius: 8px;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.4rem;
   box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25);
-  transition: all 0.15s ease;
+  transition: background 0.3s ease, box-shadow 0.3s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .saveBtn:hover {
   background: linear-gradient(135deg, #4338ca, #3730a3);
   box-shadow: 0 4px 10px rgba(79, 70, 229, 0.35);
   transform: translateY(-0.5px);
+}
+
+.saveBtnInner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.saveBtnSaving {
+  opacity: 0.85;
+  cursor: wait;
+}
+
+.saveBtnSaving:hover {
+  background: linear-gradient(135deg, #4f46e5, #4338ca);
+  transform: none;
+}
+
+.saveBtnSaved {
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.32);
+  cursor: default;
+  animation: savedBtnPop 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.saveBtnSaved:hover {
+  background: linear-gradient(135deg, #10b981, #059669);
+  box-shadow: 0 2px 10px rgba(16, 185, 129, 0.32);
+  transform: none;
+}
+
+@keyframes savedBtnPop {
+  0% {
+    transform: scale(0.94);
+  }
+  50% {
+    transform: scale(1.05);
+    box-shadow: 0 4px 16px rgba(16, 185, 129, 0.45);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes spinIcon {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spinIcon {
+  animation: spinIcon 0.8s linear infinite;
 }
 
 /* ── Layout Structure ── */

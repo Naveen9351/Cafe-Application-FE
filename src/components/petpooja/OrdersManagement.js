@@ -15,6 +15,7 @@ import { API_URL as API } from '../../config/api';
 import { printOrderBill } from '../../utils/billPrinter';
 import { getWhatsappBillUrl as generateWhatsappBillUrl, openWhatsappBill } from '../../utils/whatsappBillSender';
 import { consolidateOrderItems } from '../../utils/orderConsolidation';
+import { getOrderEffectiveAmount, getIstDateKey, parseYmdLocal } from '../../utils/financialTelemetryEngine';
 export { consolidateOrderItems };
 
 export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus, onNavigateTab, initialPaymentFilter = 'all' }) {
@@ -296,16 +297,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     const pendingCount = localOrders.filter(o => o.status === 'pending').length;
 
     const totalRevenue = paidOrders
-      .reduce((sum, o) => {
-        const itemsSum = (o.items || []).reduce((s, it) => s + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0);
-        const discount = Number(o.discountAmount) || 0;
-        const tax = Number(o.taxAmount) || 0;
-        const raw = Number(o.settledAmount ?? o.totalAmount ?? o.total ?? o.finalAmount ?? 0);
-        const orderAmt = (raw > 0 && Math.abs(raw - (itemsSum - discount + tax)) <= 1)
-          ? raw
-          : (itemsSum > 0 ? Math.max(0, itemsSum - discount + tax) : raw);
-        return sum + orderAmt;
-      }, 0);
+      .reduce((sum, o) => sum + getOrderEffectiveAmount(o), 0);
 
     const aov = paidOrders.length > 0 ? Math.round(totalRevenue / paidOrders.length) : 0;
 
@@ -393,41 +385,33 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
         // 3. Status Filter
         if (statusFilter !== 'all' && status !== statusFilter) return false;
 
-        // 4. Date Filter
+        // 4. Date Filter (Strict IST 12:00 AM - 11:59:59 PM calendar boundaries)
         if (dateFilter && dateFilter !== 'all') {
-          const oDate = new Date(o.createdAt || Date.now());
+          const ordDateKey = getIstDateKey(o.createdAt || Date.now());
           const now = new Date();
+          const todayKey = getIstDateKey(now);
           if (dateFilter === 'today') {
-            if (oDate.toDateString() !== now.toDateString()) return false;
+            if (ordDateKey !== todayKey) return false;
           } else if (dateFilter === 'yesterday') {
             const yest = new Date(now);
             yest.setDate(yest.getDate() - 1);
-            if (oDate.toDateString() !== yest.toDateString()) return false;
+            if (ordDateKey !== getIstDateKey(yest)) return false;
           } else if (dateFilter === 'this_week') {
-            const day = now.getDay();
-            const diff = now.getDate() - day + (day === 0 ? -6 : 1);
-            const startOfWeek = new Date(now);
-            startOfWeek.setDate(diff);
-            startOfWeek.setHours(0, 0, 0, 0);
-            if (oDate < startOfWeek) return false;
+            const todayLocal = parseYmdLocal(todayKey) || now;
+            const day = todayLocal.getDay();
+            const diff = todayLocal.getDate() - day + (day === 0 ? -6 : 1);
+            const startOfWeek = new Date(todayLocal.getFullYear(), todayLocal.getMonth(), diff);
+            const startKey = `${startOfWeek.getFullYear()}-${String(startOfWeek.getMonth() + 1).padStart(2, '0')}-${String(startOfWeek.getDate()).padStart(2, '0')}`;
+            if (ordDateKey < startKey || ordDateKey > todayKey) return false;
           } else if (dateFilter === 'last_7_days') {
             const past7 = new Date(now);
             past7.setDate(past7.getDate() - 6);
-            past7.setHours(0, 0, 0, 0);
-            if (oDate < past7) return false;
+            if (ordDateKey < getIstDateKey(past7) || ordDateKey > todayKey) return false;
           } else if (dateFilter === 'this_month') {
-            if (oDate.getMonth() !== now.getMonth() || oDate.getFullYear() !== now.getFullYear()) return false;
+            if (ordDateKey.slice(0, 7) !== todayKey.slice(0, 7)) return false;
           } else if (dateFilter === 'custom') {
-            if (startDate) {
-              const s = new Date(startDate);
-              s.setHours(0, 0, 0, 0);
-              if (oDate < s) return false;
-            }
-            if (endDate) {
-              const e = new Date(endDate);
-              e.setHours(23, 59, 59, 999);
-              if (oDate > e) return false;
-            }
+            if (startDate && ordDateKey < startDate) return false;
+            if (endDate && ordDateKey > endDate) return false;
           }
         }
 
@@ -452,18 +436,17 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     const groups = [];
     const groupMap = new Map();
 
-    filteredOrders.forEach(ord => {
-      const d = ord.createdAt ? new Date(ord.createdAt) : new Date();
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const dateKey = `${year}-${month}-${day}`;
+    const todayKey = getIstDateKey();
+    const yesterdayDate = new Date();
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterdayKey = getIstDateKey(yesterdayDate);
 
-      const now = new Date();
-      const isToday = d.toDateString() === now.toDateString();
-      const yesterday = new Date();
-      yesterday.setDate(now.getDate() - 1);
-      const isYesterday = d.toDateString() === yesterday.toDateString();
+    filteredOrders.forEach(ord => {
+      const dateKey = getIstDateKey(ord.createdAt || new Date());
+      const d = parseYmdLocal(dateKey) || new Date();
+
+      const isToday = dateKey === todayKey;
+      const isYesterday = dateKey === yesterdayKey;
 
       let formattedLabel = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       if (isToday) {
@@ -485,7 +468,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
 
       const grp = groupMap.get(dateKey);
       grp.orders.push(ord);
-      grp.totalRevenue += Number(ord.totalAmount || ord.finalAmount || ord.total || 0);
+      grp.totalRevenue += getOrderEffectiveAmount(ord);
     });
 
     return groups;
@@ -517,18 +500,17 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
     const groups = [];
     const groupMap = new Map();
 
-    paginatedOrders.forEach(ord => {
-      const d = ord.createdAt ? new Date(ord.createdAt) : new Date();
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const dateKey = `${year}-${month}-${day}`;
+    const todayKey = getIstDateKey();
+    const yesterdayDate = new Date();
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterdayKey = getIstDateKey(yesterdayDate);
 
-      const now = new Date();
-      const isToday = d.toDateString() === now.toDateString();
-      const yesterday = new Date();
-      yesterday.setDate(now.getDate() - 1);
-      const isYesterday = d.toDateString() === yesterday.toDateString();
+    paginatedOrders.forEach(ord => {
+      const dateKey = getIstDateKey(ord.createdAt || new Date());
+      const d = parseYmdLocal(dateKey) || new Date();
+
+      const isToday = dateKey === todayKey;
+      const isYesterday = dateKey === yesterdayKey;
 
       let formattedLabel = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       if (isToday) {
@@ -551,13 +533,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
       const grp = groupMap.get(dateKey);
       grp.orders.push(ord);
 
-      const itemsSum = (ord.items || []).reduce((s, it) => s + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0);
-      const ordTax = Number(ord.taxAmount) || 0;
-      const ordDiscount = Number(ord.discountAmount) || 0;
-      const rawTotal = Number(ord.totalAmount ?? ord.total ?? ord.finalAmount ?? 0);
-      const total = (rawTotal > 0 && Math.abs(rawTotal - (itemsSum - ordDiscount + ordTax)) <= 1)
-        ? rawTotal
-        : (itemsSum > 0 ? Math.max(0, itemsSum - ordDiscount + ordTax) : rawTotal);
+      const total = getOrderEffectiveAmount(ord);
 
       if (ord.status !== 'cancelled') {
         grp.totalRevenue += total;
@@ -586,6 +562,16 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
   };
 
   const handleApplyFilters = () => {
+    if (draftDateFilter === 'custom') {
+      if (!draftStartDate && !draftEndDate) {
+        toast.error('Please select at least a From or To date');
+        return;
+      }
+      if (draftStartDate && draftEndDate && draftStartDate > draftEndDate) {
+        toast.error('From date cannot be after To date');
+        return;
+      }
+    }
     setSearch(draftSearch);
     setPaymentFilter(draftPaymentFilter);
     setStatusFilter(draftStatusFilter);
@@ -795,7 +781,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
 
           <button
             className={styles.btnSecondary}
-            onClick={() => fetchOrders(ordersPage, search, paymentFilter, statusFilter, sortBy)}
+            onClick={() => fetchOrders(ordersPage, search, paymentFilter, statusFilter, sortBy, dateFilter, startDate, endDate)}
             title="Refresh Orders"
           >
             <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
@@ -1014,7 +1000,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                     </td>
                   </tr>
                 ))
-              ) : filteredOrders.length === 0 ? (
+              ) : (isServerPaginated ? localOrders.length === 0 : filteredOrders.length === 0) ? (
                 <tr>
                   <td colSpan={8}>
                     <div className={styles.emptyState}>
@@ -1068,13 +1054,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                         const custPhone = ord.customerPhone || ord.customerDetails?.phone;
                         const hasPhone = custPhone && custPhone !== '';
                         const orderNum = ord.orderNumber || ord._id?.slice(-5) || 'ORD';
-                        const itemsCalculatedSum = (ord.items || []).reduce((s, it) => s + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0);
-                        const ordTax = Number(ord.taxAmount) || 0;
-                        const ordDiscount = Number(ord.discountAmount) || 0;
-                        const rawTotal = Number(ord.totalAmount ?? ord.total ?? ord.finalAmount ?? 0);
-                        const total = (rawTotal > 0 && Math.abs(rawTotal - (itemsCalculatedSum - ordDiscount + ordTax)) <= 1)
-                          ? rawTotal
-                          : (itemsCalculatedSum > 0 ? Math.max(0, itemsCalculatedSum - ordDiscount + ordTax) : rawTotal);
+                        const total = getOrderEffectiveAmount(ord);
                         const itemsCount = ord.items?.reduce((s, it) => s + (Number(it.quantity) || 1), 0) || ord.items?.length || 1;
                         const firstItem = ord.items?.[0]?.name || ord.items?.[0]?.item?.name || 'Item';
                         const channel = (ord.orderType || ord.channel || 'dine-in').toLowerCase();
@@ -1468,16 +1448,7 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                     <div className={`${styles.calcRow} ${styles.calcRowHighlight}`} style={{ borderTop: '1px solid #e2e8f0', paddingTop: '8px', marginTop: '6px' }}>
                       <span style={{ fontWeight: 700, color: '#0f172a' }}>Grand Total Payable</span>
                       <span style={{ color: '#4f46e5', fontWeight: 800, fontSize: '1.05rem' }}>
-                        {(() => {
-                          const drawerItemsSum = (selectedOrder.items || []).reduce((s, it) => s + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0);
-                          const drawerTax = Number(selectedOrder.taxAmount) || 0;
-                          const drawerDiscount = Number(selectedOrder.discountAmount) || 0;
-                          const drawerRawTotal = Number(selectedOrder.totalAmount ?? selectedOrder.total ?? selectedOrder.finalAmount ?? 0);
-                          const drawerFinal = (drawerRawTotal > 0 && Math.abs(drawerRawTotal - (drawerItemsSum - drawerDiscount + drawerTax)) <= 1)
-                            ? drawerRawTotal
-                            : (drawerItemsSum > 0 ? Math.max(0, drawerItemsSum - drawerDiscount + drawerTax) : drawerRawTotal);
-                          return formatCurrency(drawerFinal);
-                        })()}
+                        {formatCurrency(getOrderEffectiveAmount(selectedOrder))}
                       </span>
                     </div>
                     <div className={styles.calcRow} style={{ marginTop: '4px', fontSize: '0.72rem' }}>
@@ -1646,8 +1617,15 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                           <label style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, display: 'block', marginBottom: '3px' }}>From Date</label>
                           <input
                             type="date"
+                            max={getIstDateKey()}
                             value={draftStartDate}
-                            onChange={(e) => setDraftStartDate(e.target.value)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setDraftStartDate(val);
+                              if (draftEndDate && val && val > draftEndDate) {
+                                setDraftEndDate(val);
+                              }
+                            }}
                             className={styles.modalSelectField}
                           />
                         </div>
@@ -1655,6 +1633,8 @@ export default function OrdersManagement({ tenantId, orders = [], onUpdateStatus
                           <label style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, display: 'block', marginBottom: '3px' }}>To Date</label>
                           <input
                             type="date"
+                            min={draftStartDate || undefined}
+                            max={getIstDateKey()}
                             value={draftEndDate}
                             onChange={(e) => setDraftEndDate(e.target.value)}
                             className={styles.modalSelectField}

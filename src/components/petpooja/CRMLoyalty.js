@@ -17,6 +17,7 @@ import styles from './CRMLoyalty.module.css';
 import { API_URL as API } from '../../config/api';
 import { formatTableBadge } from '../common/TableBadge';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
+import { getOrderEffectiveAmount } from '../../utils/financialTelemetryEngine';
 
 export default function CRMLoyalty({ tenantId, orders = [] }) {
   const [customers, setCustomers] = useState([]);
@@ -89,7 +90,7 @@ export default function CRMLoyalty({ tenantId, orders = [] }) {
     const fetchTenant = async () => {
       try {
         const token = localStorage.getItem('token');
-        const res = await axios.get(`${API_URL}/tenants/me`, {
+        const res = await axios.get(`${API}/tenants/me`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {}
         });
         if (res.data) setTenantDetails(res.data);
@@ -201,7 +202,7 @@ export default function CRMLoyalty({ tenantId, orders = [] }) {
           if (o.status === 'cancelled') return;
           const key = cleanPhone;
           const isCompleted = o.status === 'completed';
-          const orderTotal = isCompleted ? Number(o.settledAmount || o.finalAmount || o.totalAmount || o.total || 0) : 0;
+          const orderTotal = isCompleted ? getOrderEffectiveAmount(o) : 0;
           const orderDate = new Date(o.createdAt || Date.now());
 
           if (!custMap.has(key)) {
@@ -457,6 +458,22 @@ export default function CRMLoyalty({ tenantId, orders = [] }) {
       });
 
       if (res.data?.verified) {
+        const token = localStorage.getItem('token');
+        const isMongoId = verifyingCustomer._id && /^[a-f0-9]{24}$/i.test(String(verifyingCustomer._id));
+        if (token) {
+          if (isMongoId) {
+            await axios.put(`${API}/petpooja/customers/${verifyingCustomer._id}`, {
+              isPhoneVerified: true
+            }, { headers: { 'x-auth-token': token } });
+          } else {
+            await axios.post(`${API}/petpooja/customers`, {
+              name: verifyingCustomer.name || 'Guest',
+              phone: cleanPhone,
+              email: verifyingCustomer.email || '',
+              isPhoneVerified: true
+            }, { headers: { 'x-auth-token': token } });
+          }
+        }
         markCustomerAsVerified(verifyingCustomer);
         toast.success(`+91 ${cleanPhone} verified successfully! ✅`);
         setVerifyingCustomer(null);
@@ -476,18 +493,40 @@ export default function CRMLoyalty({ tenantId, orders = [] }) {
     setIsVerifyLoading(true);
     try {
       const token = localStorage.getItem('token');
-      if (token && verifyingCustomer._id) {
-        try {
-          await axios.put(`${API}/petpooja/customers/${verifyingCustomer._id}`, {
-            isPhoneVerified: true
-          }, { headers: { 'x-auth-token': token } });
-        } catch (e) {
-          console.log('Backend sync fallback:', e.message);
-        }
+      if (!token) {
+        toast.error('Authentication required to verify customer.');
+        return;
       }
-      markCustomerAsVerified(verifyingCustomer);
+      const isMongoId = verifyingCustomer._id && /^[a-f0-9]{24}$/i.test(String(verifyingCustomer._id));
+      let updatedDoc = null;
+      if (isMongoId) {
+        const res = await axios.put(`${API}/petpooja/customers/${verifyingCustomer._id}`, {
+          isPhoneVerified: true
+        }, { headers: { 'x-auth-token': token } });
+        updatedDoc = res.data;
+      } else {
+        const cleanPhone = String(verifyingCustomer.phone || '').replace(/\D/g, '').slice(-10);
+        const res = await axios.post(`${API}/petpooja/customers`, {
+          name: verifyingCustomer.name || 'Guest',
+          phone: cleanPhone,
+          email: verifyingCustomer.email || '',
+          isPhoneVerified: true
+        }, { headers: { 'x-auth-token': token } });
+        updatedDoc = res.data;
+      }
+      markCustomerAsVerified(updatedDoc || verifyingCustomer);
+      if (updatedDoc?._id) {
+        setCustomers(prev => prev.map(c =>
+          (c._id === verifyingCustomer._id || c.phone === verifyingCustomer.phone)
+            ? { ...c, ...updatedDoc, isPhoneVerified: true }
+            : c
+        ));
+      }
       toast.success(`${verifyingCustomer.name || 'Guest'} marked as Verified! ✅`);
       setVerifyingCustomer(null);
+    } catch (err) {
+      console.error('Customer verify failed:', err);
+      toast.error(err.response?.data?.error || 'Failed to save customer verification status.');
     } finally {
       setIsVerifyLoading(false);
     }
@@ -505,7 +544,8 @@ export default function CRMLoyalty({ tenantId, orders = [] }) {
       return toast.error("Please enter mobile number");
     }
 
-    const cleanPhone = newCustomer.phone.replace(/\D/g, '');
+    const cleanDigits = newCustomer.phone.replace(/\D/g, '');
+    const cleanPhone = cleanDigits.length >= 10 ? cleanDigits.slice(-10) : cleanDigits;
     if (!cleanPhone || cleanPhone.length !== 10 || !/^[0-9]{10}$/.test(cleanPhone)) {
       setFormError("Please enter a valid 10-digit mobile number");
       return toast.error("Please enter a valid 10-digit mobile number");
@@ -513,45 +553,95 @@ export default function CRMLoyalty({ tenantId, orders = [] }) {
 
     setIsSubmitting(true);
     const token = localStorage.getItem('token');
-    const newCustObj = {
-      ...newCustomer,
-      _id: `cust_${Date.now()}`,
-      isPhoneVerified: isPhoneVerified,
-      firstVisit: new Date(),
-      lastVisit: new Date(),
-      totalVisits: 1,
-      lifetimeSpend: 0,
-      averageOrderValue: 0,
-      orders: []
-    };
+    if (!token) {
+      setIsSubmitting(false);
+      return toast.error("Authentication required to register guest");
+    }
 
     try {
-      if (token) {
-        await axios.post(`${API}/petpooja/customers`, {
-          ...newCustomer,
-          isPhoneVerified: isPhoneVerified
-        }, {
-          headers: { 'x-auth-token': token }
-        });
-      }
-      setCustomers(prev => [newCustObj, ...prev]);
-      toast.success(`Guest profile registered for ${newCustomer.name}!`);
+      const res = await axios.post(`${API}/petpooja/customers`, {
+        name: newCustomer.name.trim(),
+        phone: cleanPhone,
+        email: (newCustomer.email || '').trim(),
+        isPhoneVerified: isPhoneVerified
+      }, {
+        headers: { 'x-auth-token': token }
+      });
+
+      const saved = res.data || {};
+      const registeredObj = {
+        ...saved,
+        _id: saved._id,
+        name: saved.name || newCustomer.name.trim(),
+        phone: saved.phone || cleanPhone,
+        email: saved.email || (newCustomer.email || '').trim(),
+        isPhoneVerified: Boolean(saved.isPhoneVerified ?? isPhoneVerified),
+        firstVisit: saved.firstVisit || new Date(),
+        lastVisit: saved.lastVisit || new Date(),
+        totalVisits: saved.visitCount || 0,
+        lifetimeSpend: saved.totalSpent || 0,
+        averageOrderValue: 0,
+        orders: saved.orders || []
+      };
+
+      setCustomers(prev => {
+        const existsIdx = prev.findIndex(c => c._id === registeredObj._id || String(c.phone).slice(-10) === cleanPhone);
+        if (existsIdx >= 0) {
+          const next = [...prev];
+          next[existsIdx] = { ...next[existsIdx], ...registeredObj };
+          return next;
+        }
+        return [registeredObj, ...prev];
+      });
+      toast.success(`Guest profile registered for ${registeredObj.name}!`);
       resetAddModal();
     } catch (err) {
-      console.log('Customer registered locally fallback:', err);
-      setCustomers(prev => [newCustObj, ...prev]);
-      toast.success(`Guest profile registered for ${newCustomer.name}!`);
-      resetAddModal();
+      console.error('Register customer failed:', err);
+      const errMsg = err.response?.data?.error || 'Failed to register guest profile.';
+      setFormError(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleSaveNotes = () => {
+  const handleSaveNotes = async () => {
     if (!selectedCustomer) return;
     const key = selectedCustomer._id || selectedCustomer.phone;
-    setCustomerNotes(prev => ({ ...prev, [key]: activeNoteText }));
-    toast.success("Guest preference notes saved!");
+    const trimmedNotes = activeNoteText.trim();
+    const token = localStorage.getItem('token');
+
+    try {
+      if (token) {
+        const isMongoId = selectedCustomer._id && /^[a-f0-9]{24}$/i.test(String(selectedCustomer._id));
+        if (isMongoId) {
+          await axios.put(`${API}/petpooja/customers/${selectedCustomer._id}`, {
+            notes: trimmedNotes
+          }, { headers: { 'x-auth-token': token } });
+        } else {
+          const cleanPhone = String(selectedCustomer.phone || '').replace(/\D/g, '').slice(-10);
+          if (cleanPhone.length >= 10) {
+            await axios.post(`${API}/petpooja/customers`, {
+              name: selectedCustomer.name || 'Guest',
+              phone: cleanPhone,
+              email: selectedCustomer.email || '',
+              notes: trimmedNotes
+            }, { headers: { 'x-auth-token': token } });
+          }
+        }
+      }
+      setCustomerNotes(prev => ({ ...prev, [key]: trimmedNotes }));
+      setCustomers(prev => prev.map(c =>
+        (c._id === selectedCustomer._id || c.phone === selectedCustomer.phone)
+          ? { ...c, notes: trimmedNotes }
+          : c
+      ));
+      setSelectedCustomer(prev => prev ? { ...prev, notes: trimmedNotes } : prev);
+      toast.success("Guest preference notes saved!");
+    } catch (err) {
+      console.error('Save guest notes failed:', err);
+      toast.error(err.response?.data?.error || 'Failed to save guest notes.');
+    }
   };
 
   // Avatar Gradient Generation

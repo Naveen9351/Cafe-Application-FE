@@ -33,7 +33,7 @@ import { TableMatrixSkeleton, MetricsGridSkeleton, DishGridSkeleton, ShimmerBloc
 import skeletonStyles from './common/SkeletonLoader.module.css';
 import styles from './AdminPanel.module.css';
 import BrandLogo from './BrandLogo';
-import { computeFinancialTelemetry, isOrderPaid, isOrderCancelled, isOrderActive, getOrderEffectiveAmount } from '../utils/financialTelemetryEngine';
+import { computeFinancialTelemetry, isOrderPaid, isOrderCancelled, isOrderActive, getOrderEffectiveAmount, getIstDateKey, getIstHours, parseYmdLocal } from '../utils/financialTelemetryEngine';
 import CinematicLoader from './common/CinematicLoader';
 import { resolveFoodImage, getSafeDishImage } from '../utils/foodImageResolver';
 import usePWAInstall from '../hooks/usePWAInstall';
@@ -169,15 +169,7 @@ export const getCustomerFirstName = (customerNameOrObj, fallback = '') => {
   return firstName || fallback;
 };
 
-export const getOrderAmount = (ord) => {
-  if (!ord) return 0;
-  const val = Number(ord.settledAmount || ord.finalAmount || ord.total || ord.totalAmount || ord.subTotal);
-  if (!isNaN(val) && val > 0) return val;
-  if (Array.isArray(ord.items) && ord.items.length > 0) {
-    return ord.items.reduce((sum, it) => sum + ((Number(it.price) || 0) * (Number(it.quantity) || 1)), 0);
-  }
-  return 0;
-};
+export const getOrderAmount = (ord) => getOrderEffectiveAmount(ord);
 
 export const getValidFoodImage = (item) => {
   const img = item?.image;
@@ -456,6 +448,10 @@ export default function AdminPanel() {
 
   // Dashboard Date Filter State
   const [dateRange, setDateRange] = useState('today'); // 'today', 'this_week', 'this_month', 'custom'
+  const dateRangeRef = useRef('today');
+  useEffect(() => {
+    dateRangeRef.current = dateRange;
+  }, [dateRange]);
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
   const [appliedCustomStartDate, setAppliedCustomStartDate] = useState('');
@@ -513,7 +509,7 @@ export default function AdminPanel() {
   const [isQuickAddCatOpen, setIsQuickAddCatOpen] = useState(false);
   const [quickCatName, setQuickCatName] = useState('');
 
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayStr = useMemo(() => getIstDateKey(), []);
 
   const handleCustomStartDateChange = (val) => {
     if (val > todayStr) {
@@ -1135,7 +1131,9 @@ export default function AdminPanel() {
     if (socket) {
       socket.on('newOrder', (newOrder) => {
         setOrders((prev) => [newOrder, ...prev]);
-        setDashboardOrders((prev) => [newOrder, ...prev]);
+        if (dateRangeRef.current !== 'custom') {
+          setDashboardOrders((prev) => [newOrder, ...prev]);
+        }
         toast.success(`New order received: #${newOrder.orderNumber || newOrder._id?.slice(-5)}`);
         playOrderChime();
         fetchTables();
@@ -1356,22 +1354,22 @@ export default function AdminPanel() {
         // Create buckets for each of the last 7 days ending today
         const now = new Date();
         timeBuckets = Array.from({ length: 7 }, (_, i) => {
-          const d = new Date();
+          const d = new Date(now);
           d.setDate(now.getDate() - (6 - i));
-          const dayName = days[d.getDay()];
-          const dateStr = `${d.getDate()}/${d.getMonth() + 1}`;
+          const istD = parseYmdLocal(getIstDateKey(d)) || d;
+          const dayName = days[istD.getDay()];
+          const dateStr = `${istD.getDate()}/${istD.getMonth() + 1}`;
           return {
             label: `${dayName} (${dateStr})`,
             shortLabel: dayName,
-            dateKey: d.toDateString(),
+            dateKey: getIstDateKey(d),
             revenue: 0,
             orders: 0
           };
         });
 
         targetOrders.forEach(o => {
-          const d = o.createdAt ? new Date(o.createdAt) : new Date();
-          const b = timeBuckets.find(bucket => bucket.dateKey === d.toDateString());
+          const b = timeBuckets.find(bucket => bucket.dateKey === getIstDateKey(o.createdAt || new Date()));
           if (b) {
             if (isOrderPaid(o)) {
               b.revenue += getOrderAmount(o);
@@ -1465,8 +1463,7 @@ export default function AdminPanel() {
             ];
 
             targetOrders.forEach(o => {
-              const d = o.createdAt ? new Date(o.createdAt) : new Date();
-              const hour = d.getHours();
+              const hour = getIstHours(o.createdAt || new Date());
               const b = timeBuckets.find(bucket => hour >= bucket.startH && hour <= bucket.endH) || timeBuckets[timeBuckets.length - 1];
               if (isOrderPaid(o)) {
                 b.revenue += getOrderAmount(o);
@@ -1476,8 +1473,8 @@ export default function AdminPanel() {
               }
             });
           } else {
-            const s = new Date(appliedCustomStartDate);
-            const e = new Date(appliedCustomEndDate);
+            const s = parseYmdLocal(appliedCustomStartDate) || new Date(appliedCustomStartDate);
+            const e = parseYmdLocal(appliedCustomEndDate) || new Date(appliedCustomEndDate);
             const diffDays = Math.max(1, Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1);
 
             if (diffDays <= 7) {
@@ -1487,18 +1484,20 @@ export default function AdminPanel() {
                 d.setDate(s.getDate() + i);
                 const dayName = days[d.getDay()];
                 const dateStr = `${d.getDate()}/${d.getMonth() + 1}`;
+                const y = d.getFullYear();
+                const m = String(d.getMonth() + 1).padStart(2, '0');
+                const dd = String(d.getDate()).padStart(2, '0');
                 return {
                   label: `${dayName} (${dateStr})`,
                   shortLabel: `${d.getDate()}/${d.getMonth() + 1}`,
-                  dateKey: d.toDateString(),
+                  dateKey: `${y}-${m}-${dd}`,
                   revenue: 0,
                   orders: 0
                 };
               });
 
               targetOrders.forEach(o => {
-                const d = o.createdAt ? new Date(o.createdAt) : new Date();
-                const b = timeBuckets.find(bucket => bucket.dateKey === d.toDateString());
+                const b = timeBuckets.find(bucket => bucket.dateKey === getIstDateKey(o.createdAt || new Date()));
                 if (b) {
                   if (isOrderPaid(o)) {
                     b.revenue += getOrderAmount(o);
@@ -1541,8 +1540,7 @@ export default function AdminPanel() {
           ];
 
           targetOrders.forEach(o => {
-            const d = o.createdAt ? new Date(o.createdAt) : new Date();
-            const hour = d.getHours();
+            const hour = getIstHours(o.createdAt || new Date());
             const b = timeBuckets.find(bucket => hour >= bucket.startH && hour <= bucket.endH) || timeBuckets[timeBuckets.length - 1];
             if (isOrderPaid(o)) {
               b.revenue += getOrderAmount(o);
@@ -1553,7 +1551,7 @@ export default function AdminPanel() {
           });
         }
       } else {
-        // Default: 'today' - 24-Hour Breakdown starting from 12:00 AM (Midnight)
+        // Default: 'today' - 24-Hour Breakdown starting from 12:00 AM IST (Midnight)
         timeBuckets = [
           { label: '12:00 AM - 04:00 AM', shortLabel: '12:00 AM', startH: 0, endH: 3, revenue: 0, orders: 0 },
           { label: '04:00 AM - 08:00 AM', shortLabel: '04:00 AM', startH: 4, endH: 7, revenue: 0, orders: 0 },
@@ -1564,8 +1562,7 @@ export default function AdminPanel() {
         ];
 
         targetOrders.forEach(o => {
-          const d = o.createdAt ? new Date(o.createdAt) : new Date();
-          const hour = d.getHours();
+          const hour = getIstHours(o.createdAt || new Date());
           const b = timeBuckets.find(bucket => hour >= bucket.startH && hour <= bucket.endH) || timeBuckets[timeBuckets.length - 1];
           if (isOrderPaid(o)) {
             b.revenue += getOrderAmount(o);
@@ -2676,21 +2673,31 @@ export default function AdminPanel() {
 
     const handleSaveTenantSettings = async (updatedSettings) => {
       const token = localStorage.getItem('token');
-      const tid = tenantId || user?.tenantId || tenantInfo?._id;
-      try {
-        if (token && tid) {
-          await axios.put(`${API}/tenants/${tid}`, updatedSettings, {
-            headers: { 'x-auth-token': token }
-          });
-        }
-      } catch (err) {
-        console.log('API update tenant settings error:', err.message);
+      const rawTid = tenantId || user?.tenantId || tenantInfo?._id || tenantInfo?.id;
+      const tid = typeof rawTid === 'object' && rawTid !== null ? (rawTid._id || rawTid.id) : rawTid;
+      if (!token || !tid) {
+        throw new Error('Missing authentication or restaurant tenant ID');
       }
-      const logoToSave = updatedSettings.logo || updatedSettings.settings?.logo;
+      const res = await axios.put(`${API}/tenants/${tid}`, updatedSettings, {
+        headers: { 'x-auth-token': token }
+      });
+      const savedTenant = res?.data;
+      const logoToSave = updatedSettings.logo || updatedSettings.settings?.logo || savedTenant?.logo;
       if (logoToSave) {
         localStorage.setItem('restaurant_logo', logoToSave);
       }
       setTenantInfo(prev => {
+        if (savedTenant && (savedTenant._id || savedTenant.settings)) {
+          return {
+            ...prev,
+            ...savedTenant,
+            settings: {
+              ...(prev?.settings || {}),
+              ...(savedTenant.settings || {})
+            },
+            logo: logoToSave || savedTenant.logo || prev?.logo
+          };
+        }
         const prevSettings = prev?.settings || {};
         const newSettings = updatedSettings.settings || {};
         return {
@@ -2722,7 +2729,6 @@ export default function AdminPanel() {
           gstNumber: updatedSettings.gstNumber || prev?.gstNumber,
         };
       });
-      toast.success('Restaurant configuration saved successfully!');
     };
 
     const restaurantDisplayName = tenantInfo?.name || user?.restaurantName || tenantInfo?.restaurantName || user?.tenantName || user?.name || "ServiQ";
@@ -2843,7 +2849,7 @@ export default function AdminPanel() {
                     setPosSelectedTable(null);
                     navigate('/admin/pos');
                   }}
-                  title="POS Terminal & Tables"
+                  title={hasTableSuite ? 'POS Terminal & Tables' : 'POS Terminal'}
                 >
                   <IndianRupee size={18} /> {!sidebarCollapsed && <span>{t('nav.pos')}</span>}
                 </button>
@@ -3888,9 +3894,9 @@ export default function AdminPanel() {
                               {isFilterLoading
                                 ? (isHindi ? 'ऑर्डर्स रीफ़्रेश हो रहे हैं...' : 'Refreshing orders...')
                                 : metrics.completedOrders.length > 0
-                                  ? `${metrics.completedOrders.length} ${isHindi ? 'पूर्ण चुकता ऑर्डर' : 'settled orders'}${metrics.activeOrders.length > 0 ? ` • ${metrics.activeOrders.length} ${isHindi ? 'किचन में' : 'in kitchen'}` : ''}`
+                                  ? `${metrics.completedOrders.length} ${isHindi ? 'पूर्ण चुकता ऑर्डर' : 'settled orders'}${metrics.activeOrders.length > 0 ? ` • ${metrics.activeOrders.length} ${hasTableSuite ? (isHindi ? 'किचन में' : 'in kitchen') : (isHindi ? 'सक्रिय' : 'active')}` : ''}`
                                   : metrics.activeOrders.length > 0
-                                    ? `${metrics.activeOrders.length} ${isHindi ? 'किचन में (गैर-चुकता)' : 'in kitchen queue (unpaid)'}`
+                                    ? `${metrics.activeOrders.length} ${hasTableSuite ? (isHindi ? 'किचन में (गैर-चुकता)' : 'in kitchen queue (unpaid)') : (isHindi ? 'सक्रिय (गैर-चुकता)' : 'active (unpaid)')}`
                                     : `0 ${isHindi ? 'पूर्ण चुकता ऑर्डर' : 'settled orders'}`}
                             </span>
                             {isFilterLoading ? (
@@ -3985,7 +3991,9 @@ export default function AdminPanel() {
                                 : metrics.completedOrders.length > 0
                                   ? (isHindi ? `${metrics.completedOrders?.length || 0} चुकता बिलों से • ₹${Math.max(0, Math.round(metrics.grossSales - metrics.netSales)).toLocaleString('en-IN')} टैक्स` : `From ${metrics.completedOrders?.length || 0} Settled Bills • ₹${Math.max(0, Math.round(metrics.grossSales - metrics.netSales)).toLocaleString('en-IN')} Tax`)
                                   : metrics.activePipelineSales > 0
-                                    ? (isHindi ? `${metrics.activeOrders.length} सक्रिय ऑर्डर किचन में (बिलिंग बाकी)` : `${metrics.activeOrders.length} active orders in kitchen queue`)
+                                    ? (hasTableSuite
+                                      ? (isHindi ? `${metrics.activeOrders.length} सक्रिय ऑर्डर किचन में (बिलिंग बाकी)` : `${metrics.activeOrders.length} active orders in kitchen queue`)
+                                      : (isHindi ? `${metrics.activeOrders.length} सक्रिय ऑर्डर (बिलिंग बाकी)` : `${metrics.activeOrders.length} active orders (unpaid)`))
                                     : (isHindi ? '0 चुकता बिल • ₹0 टैक्स' : 'From 0 Settled Bills • ₹0 Tax')}
                             </span>
                             {isFilterLoading ? (
@@ -4149,7 +4157,6 @@ export default function AdminPanel() {
                             </div>
                           </div>
                           <div className={styles.kpiFooterMeta}>
-                            <span>{isFilterLoading ? (isHindi ? 'गिनती जारी...' : 'Updating count...') : hasTableSuite ? (isHindi ? `${metrics.completedOrders?.length || 0} पूर्ण • ${liveActiveOrdersCount} किचन में` : `${metrics.completedOrders?.length || 0} completed • ${liveActiveOrdersCount} in kitchen`) : (isHindi ? `${metrics.completedOrders?.length || 0} पूर्ण • ${liveActiveOrdersCount} सक्रिय` : `${metrics.completedOrders?.length || 0} completed • ${liveActiveOrdersCount} active`)}</span>
                             <span>{isFilterLoading ? (isHindi ? 'गिनती जारी...' : 'Updating count...') : hasTableSuite ? (isHindi ? `${metrics.completedOrders?.length || 0} पूर्ण • ${metrics.activeOrders?.length || 0} किचन में` : `${metrics.completedOrders?.length || 0} completed • ${metrics.activeOrders?.length || 0} in kitchen`) : (isHindi ? `${metrics.completedOrders?.length || 0} पूर्ण • ${metrics.activeOrders?.length || 0} सक्रिय` : `${metrics.completedOrders?.length || 0} completed • ${metrics.activeOrders?.length || 0} active`)}</span>
                             {isFilterLoading ? (
                               <ShimmerBlock width="22px" height="22px" borderRadius="50%" />
@@ -4326,11 +4333,9 @@ export default function AdminPanel() {
                                 </div>
                                 <span style={{ fontSize: '11px', color: '#475569', textAlign: 'right', maxWidth: '140px', lineHeight: 1.3 }}>
                                   {activeKpiModal === 'gross' && `Paid Bills Only`}
-                                  {activeKpiModal === 'net' && `Excl. GST & Taxes`}
                                   {activeKpiModal === 'net' && (metrics.isTaxEnabled ? `Excl. ${metrics.gstRate}% GST` : `Zero Tax`)}
                                   {activeKpiModal === 'aov' && `Across ${metrics.completedOrders.length} paid bills`}
-                                  {activeKpiModal === 'orders' && `${metrics.completedOrders.length} paid, ${liveActiveOrdersCount} kitchen`}
-                                  {activeKpiModal === 'orders' && `${metrics.completedOrders.length} paid, ${metrics.activeOrders.length} active`}
+                                  {activeKpiModal === 'orders' && `${metrics.completedOrders.length} paid, ${metrics.activeOrders.length} ${hasTableSuite ? 'kitchen' : 'active'}`}
                                 </span>
                               </div>
 
@@ -4344,8 +4349,7 @@ export default function AdminPanel() {
                                         <strong style={{ color: '#059669' }}>₹{Math.round(metrics.grossSales).toLocaleString('en-IN')}</strong>
                                       </div>
                                       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #f1f5f9', fontSize: '12px' }}>
-                                        <span style={{ color: '#64748b' }}>Active / Kitchen Orders ({liveActiveOrdersCount}):</span>
-                                        <span style={{ color: '#64748b' }}>Active / Kitchen Orders ({metrics.activeOrders.length}):</span>
+                                        <span style={{ color: '#64748b' }}>{hasTableSuite ? 'Active / Kitchen Orders' : 'Active Orders'} ({metrics.activeOrders.length}):</span>
                                         <strong style={{ color: '#64748b' }}>₹{Math.round(metrics.activePipelineSales).toLocaleString('en-IN')} (Unpaid)</strong>
                                       </div>
                                       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: '#ffffff', borderBottom: '1px solid #f1f5f9', fontSize: '12px' }}>
@@ -4353,8 +4357,6 @@ export default function AdminPanel() {
                                         <strong style={{ color: '#059669' }}>₹{Math.round(metrics.grossSales).toLocaleString('en-IN')}</strong>
                                       </div>
                                       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: '#f8fafc', fontSize: '11.5px', color: '#64748b' }}>
-                                        <span>Applicable GST / Taxes (5%):</span>
-                                        <span>₹{Math.max(0, Math.round(metrics.grossSales - metrics.netSales)).toLocaleString('en-IN')}</span>
                                         <span>Applicable GST / Taxes ({metrics.isTaxEnabled ? `${metrics.gstRate}%` : '0%'}):</span>
                                         <span>₹{Math.max(0, Math.round(metrics.taxAmount)).toLocaleString('en-IN')}</span>
                                       </div>
@@ -4368,8 +4370,6 @@ export default function AdminPanel() {
                                         <strong style={{ color: '#0f172a' }}>₹{Math.round(metrics.grossSales).toLocaleString('en-IN')}</strong>
                                       </div>
                                       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: '#fef2f2', borderBottom: '1px solid #f1f5f9', fontSize: '12px', color: '#b91c1c' }}>
-                                        <span>Less: GST & Taxes (5%):</span>
-                                        <strong>-₹{Math.max(0, Math.round(metrics.grossSales - metrics.netSales)).toLocaleString('en-IN')}</strong>
                                         <span>Less: GST & Taxes ({metrics.isTaxEnabled ? `${metrics.gstRate}%` : '0%'}):</span>
                                         <strong>-₹{Math.max(0, Math.round(metrics.taxAmount)).toLocaleString('en-IN')}</strong>
                                       </div>
@@ -4378,8 +4378,6 @@ export default function AdminPanel() {
                                         <span>₹{Math.round(metrics.netSales).toLocaleString('en-IN')}</span>
                                       </div>
                                       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: '#ffffff', fontSize: '11.5px', color: '#475569' }}>
-                                        <span>Est. Net Margin ({tenantInfo?.settings?.profitMargin ?? 40}%):</span>
-                                        <strong style={{ color: '#16a34a' }}>₹{Math.round((metrics.netSales || 0) * (Number(tenantInfo?.settings?.profitMargin ?? 40) / 100)).toLocaleString('en-IN')}</strong>
                                         <span>Est. Net Margin ({metrics.marginPercent}%):</span>
                                         <strong style={{ color: '#16a34a' }}>₹{Math.round(metrics.netProfit).toLocaleString('en-IN')}</strong>
                                       </div>
@@ -4410,8 +4408,7 @@ export default function AdminPanel() {
                                         <strong style={{ color: '#16a34a' }}>{metrics.completedOrders.length} orders</strong>
                                       </div>
                                       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: '#f8fafc', borderBottom: '1px solid #f1f5f9', fontSize: '12px' }}>
-                                        <span style={{ color: '#64748b' }}>In Kitchen Queue:</span>
-                                        <strong style={{ color: '#ea580c' }}>{liveActiveOrdersCount} orders</strong>
+                                        <span style={{ color: '#64748b' }}>{hasTableSuite ? 'In Kitchen Queue:' : 'Active Counter:'}</span>
                                         <strong style={{ color: '#ea580c' }}>{metrics.activeOrders.length} orders</strong>
                                       </div>
                                       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: '#ffffff', borderBottom: '1px solid #f1f5f9', fontSize: '12px' }}>
@@ -4427,7 +4424,6 @@ export default function AdminPanel() {
                                       <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', background: '#f0f9ff', fontSize: '12.5px', fontWeight: 700, color: '#0369a1' }}>
                                         <span>Total Registered:</span>
                                         <span>{metrics.totalOrdersCount} orders</span>
-                                        <span>{metrics.totalRegisteredCount} orders</span>
                                       </div>
                                     </>
                                   )}
@@ -4517,8 +4513,8 @@ export default function AdminPanel() {
                         const curMethod = allMethods.find(m => m.id === activePaymentModal) || allMethods[1];
                         const CurIcon = curMethod.Icon;
 
-                        // Source orders: use dashboardOrders if populated, fallback to orders
-                        const srcOrders = (dashboardOrders && dashboardOrders.length > 0) ? dashboardOrders : (orders || []);
+                        // Source orders strictly from the currently filtered dashboardOrders
+                        const srcOrders = Array.isArray(dashboardOrders) ? dashboardOrders : [];
 
                         // Filter by payment method
                         const methodOrders = srcOrders.filter(o => {
@@ -4646,7 +4642,7 @@ export default function AdminPanel() {
                                       <Search size={13} color="#94a3b8" style={{ position: 'absolute', left: 8, pointerEvents: 'none' }} />
                                       <input
                                         type="text"
-                                        placeholder="Search order #, table, customer..."
+                                        placeholder={hasTableSuite && !isCounterBillingOnly ? "Search order #, table, customer..." : "Search order #, customer, phone..."}
                                         value={paymentModalSearch}
                                         onChange={(e) => setPaymentModalSearch(e.target.value)}
                                         style={{
@@ -4754,7 +4750,7 @@ export default function AdminPanel() {
                                       <thead>
                                         <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', position: 'sticky', top: 0, zIndex: 10 }}>
                                           <th style={{ padding: '10px 16px', fontWeight: 700, color: '#475569', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>ORDER ID</th>
-                                          <th style={{ padding: '10px 16px', fontWeight: 700, color: '#475569', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>TABLE NO</th>
+                                          <th style={{ padding: '10px 16px', fontWeight: 700, color: '#475569', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{hasTableSuite && !isCounterBillingOnly ? 'TABLE NO' : 'CHANNEL'}</th>
                                           <th style={{ padding: '10px 16px', fontWeight: 700, color: '#475569', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>CUSTOMER</th>
                                           <th style={{ padding: '10px 16px', fontWeight: 700, color: '#475569', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>PHONE NUMBER</th>
                                           <th style={{ padding: '10px 16px', fontWeight: 700, color: '#475569', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>PAYMENT</th>
@@ -4805,7 +4801,9 @@ export default function AdminPanel() {
                                                   fontSize: '11px',
                                                   border: '1px solid #dbeafe'
                                                 }}>
-                                                  Table {ord.tableNumber || ord.table || 'Takeaway'}
+                                                  {hasTableSuite && !isCounterBillingOnly
+                                                    ? (ord.tableNumber && !['walk-in', 'counter', 'takeaway'].includes(String(ord.tableNumber).toLowerCase()) ? `Table ${ord.tableNumber}` : (ord.tableNumber || ord.table || 'Takeaway'))
+                                                    : 'Counter / Walk-in'}
                                                 </span>
                                               </td>
 
@@ -4927,7 +4925,9 @@ export default function AdminPanel() {
                                     Order #{selectedPaymentOrder.orderNumber || selectedPaymentOrder._id?.slice(-5)}
                                   </h4>
                                   <span style={{ fontSize: '11px', color: '#64748b' }}>
-                                    Table {selectedPaymentOrder.tableNumber || selectedPaymentOrder.table || 'Takeaway'} • {formatDateTime(selectedPaymentOrder.createdAt)}
+                                    {hasTableSuite && !isCounterBillingOnly
+                                      ? `${selectedPaymentOrder.tableNumber && !['walk-in', 'counter', 'takeaway'].includes(String(selectedPaymentOrder.tableNumber).toLowerCase()) ? `Table ${selectedPaymentOrder.tableNumber}` : (selectedPaymentOrder.tableNumber || selectedPaymentOrder.table || 'Takeaway')} • `
+                                      : 'Counter / Walk-in • '}{formatDateTime(selectedPaymentOrder.createdAt)}
                                   </span>
                                 </div>
                               </div>
@@ -5541,7 +5541,7 @@ export default function AdminPanel() {
 
                       {/* Interactive Donut Graph & Detailed Metrics Layout */}
                       {(() => {
-                        const totalSales = metrics.netSales || 0;
+                        const totalSales = metrics.grossSales || 0;
                         const methods = [
                           {
                             id: 'cash',
@@ -5707,8 +5707,8 @@ export default function AdminPanel() {
                                 const pct = totalSales > 0 ? Math.round((m.amt / totalSales) * 100) : 0;
                                 const IconComponent = m.Icon;
 
-                                // Calculate method orders, paid, and unpaid counts & totals
-                                const srcOrders = (dashboardOrders && dashboardOrders.length > 0) ? dashboardOrders : (orders || []);
+                                // Calculate method orders, paid, and unpaid counts & totals strictly from filtered dashboardOrders
+                                const srcOrders = Array.isArray(dashboardOrders) ? dashboardOrders : [];
                                 const matchingOrders = srcOrders.filter(o => {
                                   if (o.status === 'cancelled') return false;
                                   const rawM = String(o.paymentMethod || o.items?.find(it => it.itemPaymentMethod)?.itemPaymentMethod || '').toLowerCase();
@@ -6456,8 +6456,8 @@ export default function AdminPanel() {
                                 <span>₹{Math.round(selectedTableModal.activeOrder?.subtotal || selectedTableModal.activeOrder?.total || 0)}</span>
                               </div>
                               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#64748b', marginBottom: 6 }}>
-                                <span>Taxes & GST (5%)</span>
-                                <span>₹{Math.round((selectedTableModal.activeOrder?.total || 0) * 0.05)}</span>
+                                <span>Taxes & GST</span>
+                                <span>₹{Math.round(selectedTableModal.activeOrder?.taxAmount || 0)}</span>
                               </div>
                               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '15px', fontWeight: 600, color: '#0f172a', borderTop: '1px solid #e2e8f0', paddingTop: 6 }}>
                                 <span>Total Payable</span>
