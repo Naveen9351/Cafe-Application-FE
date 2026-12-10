@@ -66,9 +66,9 @@ export const getCategoryPlateImage = (catName = '', catId = '') => {
     return 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=240&auto=format&fit=crop&q=80';
   }
   if (lower.includes('combo') || lower.includes('special') || lower.includes('offer')) {
-    return 'https://images.unsplash.com/photo-1544025162-d76694265947?w=240&auto=format&fit=crop&q=80';
+    return '/assets/default-food.jpg';
   }
-  return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=240&auto=format&fit=crop&q=80';
+  return '/assets/default-food.jpg';
 };
 
 // Sleek Shimmer Skeleton for Categories and Menu Items Grid
@@ -2267,7 +2267,7 @@ export default function Menu() {
                                         src={getValidFoodImage(item)}
                                         alt={item.name}
                                         className={styles.dishImg}
-                                        onError={(e) => { e.target.onerror = null; e.target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=500"; }}
+                                        onError={(e) => { e.target.onerror = null; e.target.src = "/assets/default-food.jpg"; }}
                                       />
 
                                       {/* ❤️ Wishlist Heart Button */}
@@ -2889,12 +2889,12 @@ export default function Menu() {
                         }}
                       >
                         <img
-                          src={ci.image || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=240"}
+                          src={ci.image && !ci.image.includes('photo-1546069901-ba9599a7e63c') ? ci.image : "/assets/default-food.jpg"}
                           alt={ci.name || "Dish"}
                           className={styles.capsuleImg}
                           onError={(e) => {
                             e.target.onerror = null;
-                            e.target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=240";
+                            e.target.src = "/assets/default-food.jpg";
                           }}
                         />
                       </div>

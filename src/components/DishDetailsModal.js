@@ -306,7 +306,7 @@ export default function DishDetailsModal({
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   onError={(e) => {
                     e.target.onerror = null;
-                    e.target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=800";
+                    e.target.src = "/assets/default-food.jpg";
                   }}
                 />
 

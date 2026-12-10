@@ -1279,7 +1279,7 @@ export default function KhataLedger({ menuItems = [], tenantId }) {
                           className={styles.posDishImg}
                           onError={(e) => {
                             e.target.onerror = null;
-                            e.target.src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=400';
+                            e.target.src = '/assets/default-food.jpg';
                           }}
                         />
                         <div className={item.isVeg ? styles.posVegBadge : styles.posNonVegBadge}>

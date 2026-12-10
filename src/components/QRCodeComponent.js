@@ -10,7 +10,7 @@ const STAND_TEMPLATES = [
     name: '1. Fresh Food Acrylic Stand',
     tag: 'POPULAR',
     desc: 'Appetizing top food banner, crisp central QR, and vibrant curved banner with phone scan arrows',
-    previewImg: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80',
+    previewImg: '/assets/default-food.jpg',
     primaryColor: '#15803d',
     accentColor: '#22c55e',
     bgStyle: 'white',
@@ -4196,7 +4196,7 @@ const QRCodeComponent = ({ orders = [], initialTables = [], tenantInfo = null })
                           {/* Top Food Banner: Clean single line brand + badge */}
                           <div style={{ position: 'relative', height: '44px', overflow: 'hidden', flexShrink: 0 }}>
                             <img
-                              src="https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80"
+                              src="/assets/default-food.jpg"
                               alt="Fresh Food"
                               style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                             />

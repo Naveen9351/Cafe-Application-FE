@@ -800,12 +800,12 @@ export default function Cart() {
                       }}
                     >
                       <img
-                        src={item.image || "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=500"}
+                        src={item.image && !item.image.includes('photo-1546069901-ba9599a7e63c') ? item.image : "/assets/default-food.jpg"}
                         alt={cleanItemName}
                         className={styles.itemImg}
                         onError={(e) => {
                           e.target.onerror = null;
-                          e.target.src = "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=500";
+                          e.target.src = "/assets/default-food.jpg";
                         }}
                       />
 

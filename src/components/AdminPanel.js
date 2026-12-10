@@ -40,7 +40,7 @@ import styles from './AdminPanel.module.css';
 import BrandLogo from './BrandLogo';
 import { computeFinancialTelemetry, isOrderPaid, isOrderCancelled, isOrderActive, getOrderEffectiveAmount, getIstDateKey, getIstHours, parseYmdLocal } from '../utils/financialTelemetryEngine';
 import CinematicLoader from './common/CinematicLoader';
-import { resolveFoodImage, getSafeDishImage } from '../utils/foodImageResolver';
+import { resolveFoodImage, getSafeDishImage, DEFAULT_FOOD_IMAGE, LEGACY_EGG_DEFAULT_MARKER } from '../utils/foodImageResolver';
 import usePWAInstall from '../hooks/usePWAInstall';
 import PWAInstallModal from './pwa/PWAInstallModal';
 import { API_URL as API } from '../config/api';
@@ -178,11 +178,18 @@ export const getOrderAmount = (ord) => getOrderEffectiveAmount(ord);
 
 export const getValidFoodImage = (item) => {
   const img = item?.image;
-  if (img && !img.toLowerCase().includes('policy') && !img.toLowerCase().includes('document') && !img.toLowerCase().includes('reminder') && !img.includes('pollinations.ai') &&
-    (img.startsWith('http://') || img.startsWith('https://') || img.startsWith('/uploads') || img.startsWith('data:image'))) {
+  if (
+    img &&
+    !img.toLowerCase().includes('policy') &&
+    !img.toLowerCase().includes('document') &&
+    !img.toLowerCase().includes('reminder') &&
+    !img.includes('pollinations.ai') &&
+    !img.includes(LEGACY_EGG_DEFAULT_MARKER) &&
+    (img.startsWith('http://') || img.startsWith('https://') || img.startsWith('/uploads') || img.startsWith('/assets/') || img.startsWith('data:image'))
+  ) {
     return img;
   }
-  return resolveFoodImage(item?.name || 'dish', item?.category || 'general');
+  return resolveFoodImage(item?.name || 'dish', item?.category || 'general', item?.isVeg !== false);
 };
 
 export default function AdminPanel() {
@@ -1863,7 +1870,9 @@ export default function AdminPanel() {
         hasDiscount: Boolean(discount.isDiscounted),
         discountType: discount.type || 'percentage',
         discountValue: discount.value ? String(discount.value) : '',
-        image: item.image || '',
+        image: (item.image && !item.image.includes(LEGACY_EGG_DEFAULT_MARKER))
+          ? item.image
+          : resolveFoodImage(item.name, item.category, item.isVeg !== false),
         imageFile: null,
         variants: itemVariants,
         isOpenMenu: Boolean(item.isOpenMenu || item.isPosOnly),
@@ -2022,11 +2031,11 @@ export default function AdminPanel() {
 
         if (drawerForm.imageFile) {
           formData.append('image', drawerForm.imageFile);
-        } else if (drawerForm.image && !drawerForm.image.startsWith('blob:') && !drawerForm.image.includes('pollinations.ai')) {
+        } else if (drawerForm.image && !drawerForm.image.startsWith('blob:') && !drawerForm.image.includes('pollinations.ai') && !drawerForm.image.includes(LEGACY_EGG_DEFAULT_MARKER)) {
           formData.append('image', drawerForm.image);
         } else {
-          // Fast, reliable default dish image (Petpooja style)
-          const defaultDishImg = resolveFoodImage(drawerForm.name.trim(), effectiveCategory);
+          // Fast, reliable pure-veg-safe dish image fallback
+          const defaultDishImg = resolveFoodImage(drawerForm.name.trim(), effectiveCategory, drawerForm.isVeg);
           formData.append('image', defaultDishImg);
         }
 
@@ -2567,7 +2576,9 @@ export default function AdminPanel() {
             category: assignedCatName,
             preparationTime: item.preparationTime || 15,
             description: item.description || `Fresh and delicious ${(item.name || '').trim()} prepared to order.`,
-            image: (item.image && !item.image.includes('pollinations.ai')) ? item.image : resolveFoodImage(item.name, assignedCatName)
+            image: (item.image && !item.image.includes('pollinations.ai') && !item.image.includes(LEGACY_EGG_DEFAULT_MARKER))
+              ? item.image
+              : resolveFoodImage(item.name, assignedCatName, item.type !== 'non-veg')
           };
         });
 
@@ -2612,7 +2623,7 @@ export default function AdminPanel() {
         category: defaultCat,
         preparationTime: 15,
         description: 'Delicious dish freshly made to order.',
-        image: resolveFoodImage('dish', defaultCat)
+        image: resolveFoodImage('dish', defaultCat, true)
       };
       setExtractedItems(prev => [newItem, ...prev]);
       toast.success('Added new dish to import batch');
@@ -9677,11 +9688,12 @@ export default function AdminPanel() {
                               border: '1px solid #cbd5e1'
                             }}>
                               <img
-                                src={item.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&q=80&w=200'}
+                                src={item.image && !item.image.includes(LEGACY_EGG_DEFAULT_MARKER) ? item.image : DEFAULT_FOOD_IMAGE}
                                 alt={item.name}
                                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                 onError={(e) => {
-                                  e.target.src = resolveFoodImage(item.name, item.category);
+                                  e.target.onerror = null;
+                                  e.target.src = resolveFoodImage(item.name, item.category, item.type !== 'non-veg');
                                 }}
                               />
                             </div>
