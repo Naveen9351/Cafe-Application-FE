@@ -155,34 +155,13 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {/* Simple 3-Step Workflow Explainer */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
-        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 14px' }}>
-          <div style={{ fontSize: 11.5, fontWeight: 800, color: '#2563eb' }}>1. MAKE FORMULA</div>
-          <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>Set raw items needed for 1 batch.</div>
-        </div>
-        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 14px' }}>
-          <div style={{ fontSize: 11.5, fontWeight: 800, color: '#d97706' }}>2. PREPARE BATCH</div>
-          <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>Cuts raw stock &amp; adds ready prep.</div>
-        </div>
-        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, padding: '10px 14px' }}>
-          <div style={{ fontSize: 11.5, fontWeight: 800, color: '#059669' }}>3. NIGHT CHECK</div>
-          <div style={{ fontSize: 12, color: '#475569', marginTop: 2 }}>Save fresh leftovers or mark waste.</div>
-        </div>
-      </div>
-
-      {/* Section 1: Define & Produce Morning Batches */}
+      {/* Section 1: Prep Formulas */}
       <div className="inv-card">
         <div className="inv-tabs-bar">
-          <div>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Flame size={17} color="#f59e0b" />
-              Prep Formulas
-            </h3>
-            <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
-              Prep dough, sauces &amp; bases in bulk
-            </p>
-          </div>
+          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Flame size={17} color="#f59e0b" />
+            Prep Formulas
+          </h3>
           <button type="button" className="inv-btn inv-btn-primary" onClick={() => setShowCreate(s => !s)}>
             <Plus size={15} /> {showCreate ? 'Close' : 'New Formula'}
           </button>
@@ -368,15 +347,10 @@ export default function SubRecipeBatchHub({ inventoryItems = [], onRefreshInvent
       {/* Section 2: Active Chiller Batches & Day-End Leftover Reconcile */}
       <div className="inv-card">
         <div className="inv-tabs-bar">
-          <div>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <RefreshCw size={16} color="#2563eb" />
-              Active Pre-Batches & Day-End Leftover Reconcile
-            </h3>
-            <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>
-              At closing, mark expired leftovers as Wastage (logs financial loss to Z-Report) or Carry Forward
-            </p>
-          </div>
+          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <RefreshCw size={16} color="#2563eb" />
+            Active Pre-Batches
+          </h3>
         </div>
 
         <div className="inv-table-wrap">

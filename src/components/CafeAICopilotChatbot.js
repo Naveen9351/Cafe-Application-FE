@@ -472,6 +472,19 @@ export default function CafeAICopilotChatbot({
     }
   };
 
+  const chatDrawerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleClickOutside = (event) => {
+      if (chatDrawerRef.current && !chatDrawerRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleClickOutside, true);
+    return () => document.removeEventListener('pointerdown', handleClickOutside, true);
+  }, [isOpen]);
+
   return (
     <div className={styles.floatingWidgetContainer}>
       {/* Floating Circular 3D Avatar Launcher Button */}
@@ -494,7 +507,7 @@ export default function CafeAICopilotChatbot({
 
       {/* Floating Chat & Ticket Window */}
       {isOpen && (
-        <div className={styles.chatDrawer}>
+        <div ref={chatDrawerRef} className={styles.chatDrawer}>
           {/* Header */}
           <div className={styles.drawerHeader}>
             <div className={styles.headerInfo}>

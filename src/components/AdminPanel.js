@@ -834,7 +834,7 @@ export default function AdminPanel() {
     const token = localStorage.getItem('token');
     if (!token) return;
     try {
-      const res = await axios.get(`${API}/orders`, { headers: { 'x-auth-token': token } });
+      const res = await axios.get(`${API}/orders?limit=100`, { headers: { 'x-auth-token': token } });
       if (res.data && Array.isArray(res.data)) {
         setOrders(res.data);
       }
