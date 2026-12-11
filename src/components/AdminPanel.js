@@ -3032,7 +3032,7 @@ export default function AdminPanel() {
                   <UtensilsCrossed size={18} /> {!sidebarCollapsed && <span>{t('nav.menu')}</span>}
                 </button>
               )}
-              {allowedTabs.some(t => t.id === 'inventory') && (
+              {allowedTabs.some(t => t.id === 'inventory') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && (
                 <button
                   className={`${styles.navLink} ${activeTab === 'inventory' ? styles.activeNavLink : ''}`}
                   onClick={() => handleTabChange('inventory')}
@@ -3041,7 +3041,7 @@ export default function AdminPanel() {
                   <Package size={18} /> {!sidebarCollapsed && <span>Inventory & BOM</span>}
                 </button>
               )}
-              {allowedTabs.some(t => t.id === 'wastage') && (
+              {allowedTabs.some(t => t.id === 'wastage') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && (
                 <button
                   className={`${styles.navLink} ${activeTab === 'wastage' ? styles.activeNavLink : ''}`}
                   onClick={() => handleTabChange('wastage')}

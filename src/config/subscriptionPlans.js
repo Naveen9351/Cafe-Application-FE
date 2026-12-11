@@ -28,7 +28,8 @@ export const MODULE_KEYS = {
   CUSTOMER_CRM: 'customer_crm',
   REPORTS_EXCEL: 'reports_excel',
   STAFF_MANAGEMENT: 'staff_management',
-  AI_COPILOT: 'ai_copilot'
+  AI_COPILOT: 'ai_copilot',
+  INVENTORY: 'inventory'
 };
 
 export const MODULE_DEFINITIONS = [
@@ -304,6 +305,13 @@ export const CUSTOM_ADDONS = [
     price: 199,
     description: 'Sales predictions & Dineviq AI Assistant (#16)',
     modules: [MODULE_KEYS.AI_COPILOT]
+  },
+  {
+    id: 'inventory',
+    name: 'Inventory & Smart BOM',
+    price: 299,
+    description: 'Raw material stock, kitchen prep batches, recipes & wastage tracking (#17)',
+    modules: [MODULE_KEYS.INVENTORY]
   }
 ];
 
