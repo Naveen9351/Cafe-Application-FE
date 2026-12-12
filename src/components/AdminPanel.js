@@ -7,7 +7,7 @@ import {
   UtensilsCrossed, Coffee, Pizza, Sandwich, IceCream, GlassWater, Martini, Cake, Soup, Cookie, Grid,
   ChefHat, Truck, UserCheck, Share2, Sparkles, Upload, ImagePlus, ImageIcon, Settings, Bell, HelpCircle, Volume2, Volume1, VolumeX, Play,
   TrendingDown, CheckSquare, Square, Download, Filter, Star, Clock, Check, ArrowUpRight, Flame, Layers,
-  ChevronRight, ChevronLeft, RefreshCw, Smartphone, CreditCard, Calendar, Percent, DollarSign, AlertTriangle, CheckCircle2,
+  ChevronRight, ChevronLeft, ChevronDown, ChevronUp, RefreshCw, Smartphone, CreditCard, Calendar, Percent, DollarSign, AlertTriangle, CheckCircle2,
   Activity, Zap, Eye, ArrowRight, ShieldCheck, Award, Users, Receipt, PieChart, Minus, BookOpen, Menu as MenuIcon, Globe, Banknote, Lock, MessageSquare, Printer, Package
 } from 'lucide-react';
 import { MODULE_KEYS, getEffectiveTenantModules, getModuleDef, hasModuleAccess } from '../config/subscriptionPlans';
@@ -212,6 +212,13 @@ export default function AdminPanel() {
   const [posSelectedTable, setPosSelectedTable] = useState(null);
   const [pendingServiceRequests, setPendingServiceRequests] = useState([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [inventoryMenuOpen, setInventoryMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (['inventory', 'wastage', 'vendor-khata'].includes(activeTab)) {
+      setInventoryMenuOpen(true);
+    }
+  }, [activeTab]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showPwaBanner, setShowPwaBanner] = useState(true);
   const [showSupportModal, setShowSupportModal] = useState(false);
@@ -3032,23 +3039,70 @@ export default function AdminPanel() {
                   <UtensilsCrossed size={18} /> {!sidebarCollapsed && <span>{t('nav.menu')}</span>}
                 </button>
               )}
-              {allowedTabs.some(t => t.id === 'inventory') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && (
-                <button
-                  className={`${styles.navLink} ${activeTab === 'inventory' ? styles.activeNavLink : ''}`}
-                  onClick={() => handleTabChange('inventory')}
-                  title="Inventory, Pre-Batches & Z-Report"
-                >
-                  <Package size={18} /> {!sidebarCollapsed && <span>Inventory & BOM</span>}
-                </button>
-              )}
-              {allowedTabs.some(t => t.id === 'wastage') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && (
-                <button
-                  className={`${styles.navLink} ${activeTab === 'wastage' ? styles.activeNavLink : ''}`}
-                  onClick={() => handleTabChange('wastage')}
-                  title="Kitchen Wastage & Food Loss Hub"
-                >
-                  <Trash2 size={18} /> {!sidebarCollapsed && <span>Wastage & Loss</span>}
-                </button>
+              {(allowedTabs.some(t => t.id === 'inventory') || allowedTabs.some(t => t.id === 'wastage') || allowedTabs.some(t => t.id === 'vendor-khata')) && (
+                <div>
+                  <button
+                    className={styles.navLink}
+                    onClick={() => setInventoryMenuOpen((prev) => !prev)}
+                    title="Inventory"
+                    style={{ width: '100%', justifyContent: 'space-between' }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <Package size={18} /> {!sidebarCollapsed && <span>Inventory</span>}
+                    </span>
+                    {!sidebarCollapsed && (
+                      inventoryMenuOpen
+                        ? <ChevronUp size={15} />
+                        : <ChevronDown size={15} />
+                    )}
+                  </button>
+
+                  {!sidebarCollapsed && inventoryMenuOpen && (
+                    <div
+                      style={{
+                        marginLeft: 18,
+                        paddingLeft: 10,
+                        borderLeft: '1.5px solid rgba(99, 102, 241, 0.22)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 2,
+                        marginTop: 2,
+                        marginBottom: 4,
+                      }}
+                    >
+                      {allowedTabs.some(t => t.id === 'inventory') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && (
+                        <button
+                          className={`${styles.navLink} ${activeTab === 'inventory' ? styles.activeNavLink : ''}`}
+                          onClick={() => handleTabChange('inventory')}
+                          title="Inventory & BOM"
+                          style={{ padding: '8px 12px', fontSize: '0.88rem' }}
+                        >
+                          <Package size={16} /> <span>Inventory &amp; BOM</span>
+                        </button>
+                      )}
+                      {allowedTabs.some(t => t.id === 'wastage') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && (
+                        <button
+                          className={`${styles.navLink} ${activeTab === 'wastage' ? styles.activeNavLink : ''}`}
+                          onClick={() => handleTabChange('wastage')}
+                          title="Wastage & Loss"
+                          style={{ padding: '8px 12px', fontSize: '0.88rem' }}
+                        >
+                          <Trash2 size={16} /> <span>Wastage &amp; Loss</span>
+                        </button>
+                      )}
+                      {allowedTabs.some(t => t.id === 'vendor-khata') && (
+                        <button
+                          className={`${styles.navLink} ${activeTab === 'vendor-khata' ? styles.activeNavLink : ''}`}
+                          onClick={() => handleTabChange('vendor-khata')}
+                          title="Vendor Khata"
+                          style={{ padding: '8px 12px', fontSize: '0.88rem' }}
+                        >
+                          <Truck size={16} /> <span>Vendor Khata</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
               {allowedTabs.some(t => t.id === 'qrcodes') && (
                 <button
@@ -3102,15 +3156,6 @@ export default function AdminPanel() {
                   title="Customer Khata (Udhari)"
                 >
                   <BookOpen size={18} /> {!sidebarCollapsed && <span>{t('nav.khata')}</span>}
-                </button>
-              )}
-              {allowedTabs.some(t => t.id === 'vendor-khata') && (
-                <button
-                  className={`${styles.navLink} ${activeTab === 'vendor-khata' ? styles.activeNavLink : ''}`}
-                  onClick={() => handleTabChange('vendor-khata')}
-                  title="Vendor Khata (Supplier Payables)"
-                >
-                  <Truck size={18} /> {!sidebarCollapsed && <span>{t('nav.vendorKhata')}</span>}
                 </button>
               )}
               {allowedTabs.some(t => t.id === 'settings') && (
