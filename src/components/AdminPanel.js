@@ -212,13 +212,92 @@ export default function AdminPanel() {
   const [posSelectedTable, setPosSelectedTable] = useState(null);
   const [pendingServiceRequests, setPendingServiceRequests] = useState([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [inventoryMenuOpen, setInventoryMenuOpen] = useState(false);
+  const [openSidebarGroups, setOpenSidebarGroups] = useState({
+    inventory: false,
+    customers: false,
+    reports: false,
+  });
 
   useEffect(() => {
     if (['inventory', 'wastage', 'vendor-khata'].includes(activeTab)) {
-      setInventoryMenuOpen(true);
+      setOpenSidebarGroups((prev) => ({ ...prev, inventory: true }));
+    } else if (['crm', 'khata'].includes(activeTab)) {
+      setOpenSidebarGroups((prev) => ({ ...prev, customers: true }));
+    } else if (['reports', 'sales-summary'].includes(activeTab)) {
+      setOpenSidebarGroups((prev) => ({ ...prev, reports: true }));
     }
   }, [activeTab]);
+
+  const toggleSidebarGroup = (groupKey) => {
+    setOpenSidebarGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
+  };
+
+  const renderSidebarGroup = (groupKey, groupLabel, GroupIcon, items) => {
+    if (!items || items.length === 0) return null;
+
+    // Smart rule: if only 1 item in the group is enabled, show it directly without a group wrapper
+    if (items.length === 1) {
+      const single = items[0];
+      const SingleIcon = single.icon;
+      return (
+        <button
+          key={single.id}
+          className={`${styles.navLink} ${activeTab === single.id ? styles.activeNavLink : ''}`}
+          onClick={() => handleTabChange(single.id)}
+          title={single.title}
+        >
+          <SingleIcon size={18} /> {!sidebarCollapsed && <span>{single.label}</span>}
+        </button>
+      );
+    }
+
+    const isOpen = openSidebarGroups[groupKey];
+    return (
+      <div key={groupKey}>
+        <button
+          className={styles.navLink}
+          onClick={() => toggleSidebarGroup(groupKey)}
+          title={groupLabel}
+          style={{ width: '100%', justifyContent: 'space-between' }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <GroupIcon size={18} /> {!sidebarCollapsed && <span>{groupLabel}</span>}
+          </span>
+          {!sidebarCollapsed && (isOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />)}
+        </button>
+
+        {!sidebarCollapsed && isOpen && (
+          <div
+            style={{
+              marginLeft: 18,
+              paddingLeft: 10,
+              borderLeft: '1.5px solid rgba(99, 102, 241, 0.22)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+              marginTop: 2,
+              marginBottom: 4,
+            }}
+          >
+            {items.map((item) => {
+              const ItemIcon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  className={`${styles.navLink} ${activeTab === item.id ? styles.activeNavLink : ''}`}
+                  onClick={() => handleTabChange(item.id)}
+                  title={item.title}
+                  style={{ padding: '8px 12px', fontSize: '0.88rem' }}
+                >
+                  <ItemIcon size={16} /> <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showPwaBanner, setShowPwaBanner] = useState(true);
   const [showSupportModal, setShowSupportModal] = useState(false);
@@ -467,6 +546,87 @@ export default function AdminPanel() {
     }
   };
   const setActiveTab = handleTabChange;
+
+  useEffect(() => {
+    if (['inventory', 'wastage', 'vendor-khata'].includes(activeTab)) {
+      setOpenSidebarGroups((prev) => ({ ...prev, inventory: true }));
+    } else if (['crm', 'khata'].includes(activeTab)) {
+      setOpenSidebarGroups((prev) => ({ ...prev, customers: true }));
+    } else if (['reports', 'sales-summary'].includes(activeTab)) {
+      setOpenSidebarGroups((prev) => ({ ...prev, reports: true }));
+    }
+  }, [activeTab]);
+
+  const toggleSidebarGroup = (groupKey) => {
+    setOpenSidebarGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
+  };
+
+  const renderSidebarGroup = (groupKey, groupLabel, GroupIcon, items) => {
+    if (!items || items.length === 0) return null;
+
+    // Smart rule: if only 1 item in the group is enabled, show it directly without a group wrapper
+    if (items.length === 1) {
+      const single = items[0];
+      const SingleIcon = single.icon;
+      return (
+        <button
+          key={single.id}
+          className={`${styles.navLink} ${activeTab === single.id ? styles.activeNavLink : ''}`}
+          onClick={() => handleTabChange(single.id)}
+          title={single.title}
+        >
+          <SingleIcon size={18} /> {!sidebarCollapsed && <span>{single.label}</span>}
+        </button>
+      );
+    }
+
+    const isOpen = openSidebarGroups[groupKey];
+    return (
+      <div key={groupKey}>
+        <button
+          className={styles.navLink}
+          onClick={() => toggleSidebarGroup(groupKey)}
+          title={groupLabel}
+          style={{ width: '100%', justifyContent: 'space-between' }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <GroupIcon size={18} /> {!sidebarCollapsed && <span>{groupLabel}</span>}
+          </span>
+          {!sidebarCollapsed && (isOpen ? <ChevronUp size={15} /> : <ChevronDown size={15} />)}
+        </button>
+
+        {!sidebarCollapsed && isOpen && (
+          <div
+            style={{
+              marginLeft: 18,
+              paddingLeft: 10,
+              borderLeft: '1.5px solid rgba(99, 102, 241, 0.22)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 2,
+              marginTop: 2,
+              marginBottom: 4,
+            }}
+          >
+            {items.map((item) => {
+              const ItemIcon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  className={`${styles.navLink} ${activeTab === item.id ? styles.activeNavLink : ''}`}
+                  onClick={() => handleTabChange(item.id)}
+                  title={item.title}
+                  style={{ padding: '8px 12px', fontSize: '0.88rem' }}
+                >
+                  <ItemIcon size={16} /> <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   // User identity metadata for top navbar display
   const userEmail = user?.email || user?.username || (isAdmin ? 'admin@serviq.in' : 'staff@serviq.in');
@@ -3039,70 +3199,30 @@ export default function AdminPanel() {
                   <UtensilsCrossed size={18} /> {!sidebarCollapsed && <span>{t('nav.menu')}</span>}
                 </button>
               )}
-              {(allowedTabs.some(t => t.id === 'inventory') || allowedTabs.some(t => t.id === 'wastage') || allowedTabs.some(t => t.id === 'vendor-khata')) && (
-                <div>
-                  <button
-                    className={styles.navLink}
-                    onClick={() => setInventoryMenuOpen((prev) => !prev)}
-                    title="Inventory"
-                    style={{ width: '100%', justifyContent: 'space-between' }}
-                  >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <Package size={18} /> {!sidebarCollapsed && <span>Inventory</span>}
-                    </span>
-                    {!sidebarCollapsed && (
-                      inventoryMenuOpen
-                        ? <ChevronUp size={15} />
-                        : <ChevronDown size={15} />
-                    )}
-                  </button>
-
-                  {!sidebarCollapsed && inventoryMenuOpen && (
-                    <div
-                      style={{
-                        marginLeft: 18,
-                        paddingLeft: 10,
-                        borderLeft: '1.5px solid rgba(99, 102, 241, 0.22)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 2,
-                        marginTop: 2,
-                        marginBottom: 4,
-                      }}
-                    >
-                      {allowedTabs.some(t => t.id === 'inventory') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && (
-                        <button
-                          className={`${styles.navLink} ${activeTab === 'inventory' ? styles.activeNavLink : ''}`}
-                          onClick={() => handleTabChange('inventory')}
-                          title="Inventory & BOM"
-                          style={{ padding: '8px 12px', fontSize: '0.88rem' }}
-                        >
-                          <Package size={16} /> <span>Inventory &amp; BOM</span>
-                        </button>
-                      )}
-                      {allowedTabs.some(t => t.id === 'wastage') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && (
-                        <button
-                          className={`${styles.navLink} ${activeTab === 'wastage' ? styles.activeNavLink : ''}`}
-                          onClick={() => handleTabChange('wastage')}
-                          title="Wastage & Loss"
-                          style={{ padding: '8px 12px', fontSize: '0.88rem' }}
-                        >
-                          <Trash2 size={16} /> <span>Wastage &amp; Loss</span>
-                        </button>
-                      )}
-                      {allowedTabs.some(t => t.id === 'vendor-khata') && (
-                        <button
-                          className={`${styles.navLink} ${activeTab === 'vendor-khata' ? styles.activeNavLink : ''}`}
-                          onClick={() => handleTabChange('vendor-khata')}
-                          title="Vendor Khata"
-                          style={{ padding: '8px 12px', fontSize: '0.88rem' }}
-                        >
-                          <Truck size={16} /> <span>Vendor Khata</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
+              {renderSidebarGroup(
+                'inventory',
+                'Inventory',
+                Package,
+                [
+                  allowedTabs.some(t => t.id === 'inventory') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && {
+                    id: 'inventory',
+                    label: 'Inventory & BOM',
+                    title: 'Inventory & BOM',
+                    icon: Package,
+                  },
+                  allowedTabs.some(t => t.id === 'wastage') && hasModuleAccess(tenantInfo?.subscription, MODULE_KEYS.INVENTORY) && {
+                    id: 'wastage',
+                    label: 'Wastage & Loss',
+                    title: 'Wastage & Loss',
+                    icon: Trash2,
+                  },
+                  allowedTabs.some(t => t.id === 'vendor-khata') && {
+                    id: 'vendor-khata',
+                    label: 'Vendor Khata',
+                    title: 'Vendor Khata',
+                    icon: Truck,
+                  },
+                ].filter(Boolean)
               )}
               {allowedTabs.some(t => t.id === 'qrcodes') && (
                 <button
@@ -3113,14 +3233,24 @@ export default function AdminPanel() {
                   <QrCode size={18} /> {!sidebarCollapsed && <span>{t('nav.qrcodes')}</span>}
                 </button>
               )}
-              {allowedTabs.some(t => t.id === 'crm') && (
-                <button
-                  className={`${styles.navLink} ${activeTab === 'crm' ? styles.activeNavLink : ''}`}
-                  onClick={() => handleTabChange('crm')}
-                  title="Customer Management & CRM"
-                >
-                  <Users size={18} /> {!sidebarCollapsed && <span>{t('nav.crm')}</span>}
-                </button>
+              {renderSidebarGroup(
+                'customers',
+                'Customers',
+                Users,
+                [
+                  allowedTabs.some(t => t.id === 'crm') && {
+                    id: 'crm',
+                    label: t('nav.crm'),
+                    title: 'Customer Management & CRM',
+                    icon: Users,
+                  },
+                  allowedTabs.some(t => t.id === 'khata') && {
+                    id: 'khata',
+                    label: t('nav.khata'),
+                    title: 'Customer Khata (Udhari)',
+                    icon: BookOpen,
+                  },
+                ].filter(Boolean)
               )}
               {allowedTabs.some(t => t.id === 'staff') && (
                 <button
@@ -3131,32 +3261,24 @@ export default function AdminPanel() {
                   <Users size={18} /> {!sidebarCollapsed && <span>{t('nav.staff')}</span>}
                 </button>
               )}
-              {allowedTabs.some(t => t.id === 'reports') && (
-                <button
-                  className={`${styles.navLink} ${activeTab === 'reports' ? styles.activeNavLink : ''}`}
-                  onClick={() => handleTabChange('reports')}
-                  title="Reports & Analytics"
-                >
-                  <BarChart3 size={18} /> {!sidebarCollapsed && <span>{t('nav.reports')}</span>}
-                </button>
-              )}
-              {allowedTabs.some(t => t.id === 'sales-summary') && (
-                <button
-                  className={`${styles.navLink} ${activeTab === 'sales-summary' ? styles.activeNavLink : ''}`}
-                  onClick={() => handleTabChange('sales-summary')}
-                  title="Item Summary"
-                >
-                  <TrendingUp size={18} /> {!sidebarCollapsed && <span>{t('nav.salesSummary')}</span>}
-                </button>
-              )}
-              {allowedTabs.some(t => t.id === 'khata') && (
-                <button
-                  className={`${styles.navLink} ${activeTab === 'khata' ? styles.activeNavLink : ''}`}
-                  onClick={() => handleTabChange('khata')}
-                  title="Customer Khata (Udhari)"
-                >
-                  <BookOpen size={18} /> {!sidebarCollapsed && <span>{t('nav.khata')}</span>}
-                </button>
+              {renderSidebarGroup(
+                'reports',
+                'Reports',
+                BarChart3,
+                [
+                  allowedTabs.some(t => t.id === 'reports') && {
+                    id: 'reports',
+                    label: t('nav.reports'),
+                    title: 'Reports & Analytics',
+                    icon: BarChart3,
+                  },
+                  allowedTabs.some(t => t.id === 'sales-summary') && {
+                    id: 'sales-summary',
+                    label: t('nav.salesSummary'),
+                    title: 'Item Summary',
+                    icon: TrendingUp,
+                  },
+                ].filter(Boolean)
               )}
               {allowedTabs.some(t => t.id === 'settings') && (
                 <button
@@ -9498,6 +9620,7 @@ export default function AdminPanel() {
                               <FileText size={16} color="#ef4444" /> Upload Menu PDF
                             </button>
                           </div>
+... [truncated for diff preview]
                         </div>
                       ) : (
                         <div style={{
