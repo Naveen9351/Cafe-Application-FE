@@ -175,7 +175,9 @@ export default function POSTerminal({
     [orders]
   );
 
-  const refreshPosInventoryState = useCallback(() => {
+  const invRefreshTimerRef = useRef(null);
+
+  const refreshPosInventoryState = useCallback((skipAvailability = false) => {
     const token = localStorage.getItem('token');
     const effTenant = tenantId || tenantInfo?._id || localStorage.getItem('tenantId');
     if (token) {
@@ -183,7 +185,7 @@ export default function POSTerminal({
         .then(res => setLowStockAlerts((res.data?.items || []).slice(0, 5)))
         .catch(() => {});
     }
-    if (effTenant) {
+    if (effTenant && !skipAvailability) {
       axios.get(`${API}/inventory/availability?tenantId=${effTenant}`)
         .then(res => setStockAvail(res.data?.items || {}))
         .catch(() => {});
@@ -191,21 +193,26 @@ export default function POSTerminal({
   }, [tenantId, tenantInfo?._id]);
 
   useEffect(() => {
-    refreshPosInventoryState();
-  }, [refreshPosInventoryState, ordersStatusSig]);
+    refreshPosInventoryState(false);
+  }, [refreshPosInventoryState]);
 
   useEffect(() => {
     if (!socket) return;
     const onStockEvent = (payload) => {
-      if (payload?.availability) {
+      const hasInlineAvail = Boolean(payload?.availability);
+      if (hasInlineAvail) {
         setStockAvail(payload.availability);
       }
-      refreshPosInventoryState();
+      if (invRefreshTimerRef.current) clearTimeout(invRefreshTimerRef.current);
+      invRefreshTimerRef.current = setTimeout(() => {
+        refreshPosInventoryState(hasInlineAvail);
+      }, 450);
     };
     socket.on('stock:availability_changed', onStockEvent);
     socket.on('stock:zero_locked', onStockEvent);
     socket.on('stock:restored', onStockEvent);
     return () => {
+      if (invRefreshTimerRef.current) clearTimeout(invRefreshTimerRef.current);
       socket.off('stock:availability_changed', onStockEvent);
       socket.off('stock:zero_locked', onStockEvent);
       socket.off('stock:restored', onStockEvent);
@@ -1497,7 +1504,7 @@ export default function POSTerminal({
       const token = localStorage.getItem('token');
 
       try {
-        await axios.put(`${API}/orders/${orderId}`, {
+        const res = await axios.put(`${API}/orders/${orderId}`, {
           items: latestOrder.items,
           total: latestOrder.total,
           totalAmount: latestOrder.totalAmount,
@@ -1505,11 +1512,15 @@ export default function POSTerminal({
         }, {
           headers: token ? { 'x-auth-token': token } : {}
         });
-        if (onRefreshOrders) await onRefreshOrders();
-        if (onOrderPlaced) onOrderPlaced({ tableNumber, _refreshAll: true });
-        if (onOrderCreated) onOrderCreated({ tableNumber, _refreshAll: true });
 
-        // Clear optimistic override once parent orders have refreshed
+        const updatedOrder = res?.data?.order || res?.data;
+        if (onOrderPlaced && updatedOrder?._id) {
+          onOrderPlaced({ ...updatedOrder, _keepTableSelected: true });
+        } else if (onRefreshOrders) {
+          await onRefreshOrders();
+        }
+
+        // Clear optimistic override once parent orders state is updated
         setTimeout(() => {
           delete optimisticOrdersRef.current[orderId];
           setOptimisticOrders((prev) => {
@@ -1517,7 +1528,7 @@ export default function POSTerminal({
             delete next[orderId];
             return next;
           });
-        }, 350);
+        }, 120);
       } catch (err) {
         console.error('Update item error:', err);
         delete optimisticOrdersRef.current[orderId];

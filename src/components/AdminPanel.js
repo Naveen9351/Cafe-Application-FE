@@ -1260,23 +1260,22 @@ export default function AdminPanel() {
         .catch(() => {});
     }
 
-    // Live Sockets
-    if (socket) {
-      socket.on('newOrder', (newOrder) => {
-        setOrders((prev) => [newOrder, ...prev]);
-        if (dateRangeRef.current !== 'custom') {
-          setDashboardOrders((prev) => [newOrder, ...prev]);
-        }
-        toast.success(`New order received: #${newOrder.orderNumber || newOrder._id?.slice(-5)}`);
-        playOrderChime();
-        fetchTables();
-        fetchNotifications();
-      });
-      socket.on('orderUpdate', (updatedOrder) => {
-        setOrders((prev) => prev.map((order) => (order._id === updatedOrder._id ? updatedOrder : order)));
-        setDashboardOrders((prev) => prev.map((order) => (order._id === updatedOrder._id ? updatedOrder : order)));
-      });
-      socket.on('stock:availability_changed', () => {
+    // Live Sockets (debounced & properly cleaned up to prevent duplicate API bursts)
+    let tablesSyncTimer = null;
+    let ordersSyncTimer = null;
+    let stockSyncTimer = null;
+
+    const scheduleTablesSync = () => {
+      if (tablesSyncTimer) clearTimeout(tablesSyncTimer);
+      tablesSyncTimer = setTimeout(() => fetchTables(), 350);
+    };
+    const scheduleOrdersSync = () => {
+      if (ordersSyncTimer) clearTimeout(ordersSyncTimer);
+      ordersSyncTimer = setTimeout(() => fetchOrders(), 350);
+    };
+    const scheduleStockSync = () => {
+      if (stockSyncTimer) clearTimeout(stockSyncTimer);
+      stockSyncTimer = setTimeout(() => {
         fetchMenu();
         const tkn = localStorage.getItem('token');
         if (tkn) {
@@ -1284,7 +1283,25 @@ export default function AdminPanel() {
             .then(res => setInventorySummary(res.data?.summary || null))
             .catch(() => {});
         }
+      }, 450);
+    };
+
+    if (socket) {
+      socket.on('newOrder', (newOrder) => {
+        setOrders((prev) => prev.some(o => o._id === newOrder._id) ? prev : [newOrder, ...prev]);
+        if (dateRangeRef.current !== 'custom') {
+          setDashboardOrders((prev) => prev.some(o => o._id === newOrder._id) ? prev : [newOrder, ...prev]);
+        }
+        toast.success(`New order received: #${newOrder.orderNumber || newOrder._id?.slice(-5)}`);
+        playOrderChime();
+        scheduleTablesSync();
+        fetchNotifications();
       });
+      socket.on('orderUpdate', (updatedOrder) => {
+        setOrders((prev) => prev.map((order) => (order._id === updatedOrder._id ? updatedOrder : order)));
+        setDashboardOrders((prev) => prev.map((order) => (order._id === updatedOrder._id ? updatedOrder : order)));
+      });
+      socket.on('stock:availability_changed', scheduleStockSync);
       socket.on('orderUpdated', (updatedOrder) => {
         setOrders((prev) => prev.map((order) => (order._id === updatedOrder._id ? updatedOrder : order)));
         setDashboardOrders((prev) => prev.map((order) => (order._id === updatedOrder._id ? updatedOrder : order)));
@@ -1349,20 +1366,25 @@ export default function AdminPanel() {
       });
 
       socket.on('tablesUpdated', () => {
-        fetchTables();
-        fetchOrders();
+        scheduleTablesSync();
+        scheduleOrdersSync();
       });
 
       socket.on('ordersRefresh', () => {
-        fetchOrders();
-        fetchTables();
+        scheduleOrdersSync();
+        scheduleTablesSync();
       });
     }
 
     return () => {
+      if (tablesSyncTimer) clearTimeout(tablesSyncTimer);
+      if (ordersSyncTimer) clearTimeout(ordersSyncTimer);
+      if (stockSyncTimer) clearTimeout(stockSyncTimer);
       if (socket) {
         socket.off('newOrder');
         socket.off('orderUpdate');
+        socket.off('orderUpdated');
+        socket.off('stock:availability_changed');
         socket.off('tableServiceAlert');
         socket.off('tableServiceResolved');
         socket.off('tablesUpdated');
@@ -7477,7 +7499,9 @@ export default function AdminPanel() {
                       onRefreshTables={fetchTables}
                       onRefreshOrders={fetchOrders}
                       onOrderPlaced={(newOrd) => {
-                        setPosSelectedTable(null);
+                        if (!newOrd?._keepTableSelected) {
+                          setPosSelectedTable(null);
+                        }
                         if (newOrd?._refreshAll) {
                           if (newOrd.action === 'merge' && newOrd.primaryTable && newOrd.mergedTables) {
                             const primary = String(newOrd.primaryTable).replace(/^Table\s*/i, '').trim().toLowerCase();
