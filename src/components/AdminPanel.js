@@ -212,11 +212,7 @@ export default function AdminPanel() {
   const [posSelectedTable, setPosSelectedTable] = useState(null);
   const [pendingServiceRequests, setPendingServiceRequests] = useState([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [openSidebarGroups, setOpenSidebarGroups] = useState({
-    inventory: false,
-    customers: false,
-    reports: false,
-  });
+  const [openSidebarGroup, setOpenSidebarGroup] = useState(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showPwaBanner, setShowPwaBanner] = useState(true);
   const [showSupportModal, setShowSupportModal] = useState(false);
@@ -468,16 +464,16 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (['inventory', 'wastage', 'vendor-khata'].includes(activeTab)) {
-      setOpenSidebarGroups((prev) => ({ ...prev, inventory: true }));
+      setOpenSidebarGroup('inventory');
     } else if (['crm', 'khata'].includes(activeTab)) {
-      setOpenSidebarGroups((prev) => ({ ...prev, customers: true }));
+      setOpenSidebarGroup('customers');
     } else if (['reports', 'sales-summary'].includes(activeTab)) {
-      setOpenSidebarGroups((prev) => ({ ...prev, reports: true }));
+      setOpenSidebarGroup('reports');
     }
   }, [activeTab]);
 
   const toggleSidebarGroup = (groupKey) => {
-    setOpenSidebarGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
+    setOpenSidebarGroup((prev) => (prev === groupKey ? null : groupKey));
   };
 
   const renderSidebarGroup = (groupKey, groupLabel, GroupIcon, items) => {
@@ -499,7 +495,7 @@ export default function AdminPanel() {
       );
     }
 
-    const isOpen = openSidebarGroups[groupKey];
+    const isOpen = openSidebarGroup === groupKey;
     return (
       <div key={groupKey}>
         <button
@@ -3068,6 +3064,19 @@ export default function AdminPanel() {
 
             {/* Sidebar Navigation Section */}
             <div className={styles.navSection}>
+              {user?.role !== 'super_admin' && !tenantInfo ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '6px 8px' }}>
+                  {[1, 2, 3, 4, 5, 6, 7].map((idx) => (
+                    <ShimmerBlock
+                      key={idx}
+                      width="100%"
+                      height={36}
+                      borderRadius={10}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <>
 
               {allowedTabs.some(t => t.id === 'dashboard') && (
                 <button
@@ -3207,6 +3216,8 @@ export default function AdminPanel() {
                 >
                   <Settings size={18} /> {!sidebarCollapsed && <span>{t('nav.settings')}</span>}
                 </button>
+              )}
+                </>
               )}
             </div>
 

@@ -1075,6 +1075,10 @@ export default function POSTerminal({
     setShowOpenItemModal(false);
   };
 
+  const [optimisticOrders, setOptimisticOrders] = useState({});
+  const optimisticOrdersRef = useRef({});
+  const orderSyncTimersRef = useRef({});
+
   // Active orders currently belonging to the selected table + any merged tables in POS
   const currentTableOrders = useMemo(() => {
     if (isCounterBillingOnly && tableNumber === 'Walk-in') return []; // Quick Counter billing handles only the current cart transaction
@@ -1094,12 +1098,12 @@ export default function POSTerminal({
         || [];
       ords.forEach(o => {
         if (!combinedOrders.some(existing => existing._id === o._id)) {
-          combinedOrders.push(o);
+          combinedOrders.push(optimisticOrders[o._id] || o);
         }
       });
     });
     return combinedOrders;
-  }, [tableNumber, mergedTables, activeOrdersByTable, isCounterBillingOnly]);
+  }, [tableNumber, mergedTables, activeOrdersByTable, isCounterBillingOnly, optimisticOrders]);
 
   // Format money helper to eliminate floating point precision junk (e.g. 1739.8500000000001 -> 1,739.85)
   const formatAmount = (val) => {
@@ -1442,9 +1446,9 @@ export default function POSTerminal({
     setCart(newCart);
   };
 
-  // Update existing active order item (inline quantity adjustment / disposition)
-  const handleUpdateExistingOrderItem = async (orderId, itemIndex, delta) => {
-    const order = currentTableOrders.find(o => o._id === orderId);
+  // Update existing active order item (instant optimistic UI + debounced sync so rapid taps never revert)
+  const handleUpdateExistingOrderItem = (orderId, itemIndex, delta) => {
+    const order = optimisticOrdersRef.current[orderId] || currentTableOrders.find(o => o._id === orderId);
     if (!order) return;
     const newItems = [...(order.items || [])];
     if (!newItems[itemIndex]) return;
@@ -1470,24 +1474,61 @@ export default function POSTerminal({
     }
 
     const newTotal = newItems.reduce((sum, it) => sum + ((Number(it.price) || 0) * (it.quantity || 1)), 0);
-    const token = localStorage.getItem('token');
+    const patchedOrder = {
+      ...order,
+      items: newItems,
+      total: newTotal,
+      totalAmount: newTotal,
+      subTotal: newTotal,
+    };
 
-    try {
-      await axios.put(`${API}/orders/${orderId}`, {
-        items: newItems,
-        total: newTotal,
-        totalAmount: newTotal,
-        subTotal: newTotal
-      }, {
-        headers: token ? { 'x-auth-token': token } : {}
-      });
-      if (onRefreshOrders) onRefreshOrders();
-      if (onOrderPlaced) onOrderPlaced({ tableNumber, _refreshAll: true });
-      if (onOrderCreated) onOrderCreated({ tableNumber, _refreshAll: true });
-    } catch (err) {
-      console.error('Update item error:', err);
-      toast.error('Failed to update order item');
+    // Apply immediately to UI & ref so rapid + / - taps accumulate cleanly
+    optimisticOrdersRef.current[orderId] = patchedOrder;
+    setOptimisticOrders((prev) => ({ ...prev, [orderId]: patchedOrder }));
+
+    // Coalesce rapid taps into a single backend PUT after 280ms
+    if (orderSyncTimersRef.current[orderId]) {
+      clearTimeout(orderSyncTimersRef.current[orderId]);
     }
+
+    orderSyncTimersRef.current[orderId] = setTimeout(async () => {
+      const latestOrder = optimisticOrdersRef.current[orderId];
+      if (!latestOrder) return;
+      const token = localStorage.getItem('token');
+
+      try {
+        await axios.put(`${API}/orders/${orderId}`, {
+          items: latestOrder.items,
+          total: latestOrder.total,
+          totalAmount: latestOrder.totalAmount,
+          subTotal: latestOrder.subTotal
+        }, {
+          headers: token ? { 'x-auth-token': token } : {}
+        });
+        if (onRefreshOrders) await onRefreshOrders();
+        if (onOrderPlaced) onOrderPlaced({ tableNumber, _refreshAll: true });
+        if (onOrderCreated) onOrderCreated({ tableNumber, _refreshAll: true });
+
+        // Clear optimistic override once parent orders have refreshed
+        setTimeout(() => {
+          delete optimisticOrdersRef.current[orderId];
+          setOptimisticOrders((prev) => {
+            const next = { ...prev };
+            delete next[orderId];
+            return next;
+          });
+        }, 350);
+      } catch (err) {
+        console.error('Update item error:', err);
+        delete optimisticOrdersRef.current[orderId];
+        setOptimisticOrders((prev) => {
+          const next = { ...prev };
+          delete next[orderId];
+          return next;
+        });
+        toast.error('Failed to update order item');
+      }
+    }, 280);
   };
 
   // Remove existing unpaid order item with Restore vs Wastage check
