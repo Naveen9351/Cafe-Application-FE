@@ -322,17 +322,7 @@ export function getEffectiveTenantModules(subscription = {}) {
   if (!subscription) return PLAN_TIERS.starter.modules;
   const planKey = (subscription.plan || '').toLowerCase();
 
-  // If already computed by backend
-  if (Array.isArray(subscription.effectiveModules) && subscription.effectiveModules.length > 0) {
-    return subscription.effectiveModules;
-  }
-
-  // If explicit modules array is set
-  if (Array.isArray(subscription.modules) && subscription.modules.length > 0) {
-    return Array.from(new Set([...BASE_MODULES, ...subscription.modules]));
-  }
-
-  // Legacy plans map to Pro
+  // Standard & legacy tiers always resolve to their canonical module list
   if (['1_month', '6_months', '1_year', 'pro', 'yearly', 'annual'].includes(planKey)) {
     return PLAN_TIERS.pro.modules;
   }
@@ -341,6 +331,16 @@ export function getEffectiveTenantModules(subscription = {}) {
   }
   if (planKey === 'starter') {
     return PLAN_TIERS.starter.modules;
+  }
+
+  // If already computed by backend
+  if (Array.isArray(subscription.effectiveModules) && subscription.effectiveModules.length > 0) {
+    return subscription.effectiveModules;
+  }
+
+  // If explicit modules array is set
+  if (Array.isArray(subscription.modules) && subscription.modules.length > 0) {
+    return Array.from(new Set([...BASE_MODULES, ...subscription.modules]));
   }
   if (planKey === 'custom') {
     const modulesSet = new Set([...BASE_MODULES]);

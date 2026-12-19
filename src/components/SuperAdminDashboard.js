@@ -931,6 +931,60 @@ const SuperAdminDashboard = () => {
         }
     };
 
+    // Revoke a queued (WAITING) plan or deactivate active plan directly from Subscription History
+    const handleRevokePlanFromHistory = (log, isActiveRow) => {
+        if (!historyTenant) return;
+        const tenantId = historyTenant._id;
+        setConfirmModal({
+            isOpen: true,
+            type: 'danger',
+            title: isActiveRow ? `Deactivate "${log.plan}"?` : `Revoke Queued "${log.plan}"?`,
+            message: isActiveRow
+                ? `This will immediately deactivate the active "${log.plan}" plan for "${historyTenant.name}".`
+                : `This will remove the queued "${log.plan}" plan from "${historyTenant.name}" so it will never auto-activate.`,
+            confirmText: isActiveRow ? 'Yes, Deactivate' : 'Yes, Revoke Plan',
+            cancelText: 'Cancel',
+            onConfirm: async () => {
+                try {
+                    const token = localStorage.getItem('token');
+                    if (isActiveRow) {
+                        const res = await axios.put(
+                            `${API}/tenants/${tenantId}/deactivate-subscription`,
+                            { mode: 'immediate' },
+                            { headers: { 'x-auth-token': token } }
+                        );
+                        toast.success(res.data?.message || 'Plan deactivated successfully');
+                        if (res.data?.tenant) {
+                            setHistoryTenant(res.data.tenant);
+                            setTenants(prev => prev.map(t => t._id === tenantId ? res.data.tenant : t));
+                        }
+                        await handleViewHistory(res.data?.tenant || historyTenant);
+                    } else {
+                        const res = await axios.put(
+                            `${API}/tenants/${tenantId}/revoke-queued-subscription`,
+                            {
+                                plan: log.plan,
+                                startDate: log.startDate,
+                                endDate: log.endDate
+                            },
+                            { headers: { 'x-auth-token': token } }
+                        );
+                        toast.success(res.data?.message || 'Queued plan revoked successfully');
+                        if (res.data?.history) {
+                            setTenantHistoryLogs(res.data.history);
+                        }
+                        if (res.data?.tenant) {
+                            setHistoryTenant(res.data.tenant);
+                            setTenants(prev => prev.map(t => t._id === tenantId ? res.data.tenant : t));
+                        }
+                    }
+                } catch (err) {
+                    toast.error(err.response?.data?.error || 'Failed to revoke plan');
+                }
+            }
+        });
+    };
+
     // Handle Delete Tenant with Custom UI Popup
     const handleDeleteTenant = (id, name) => {
         setConfirmModal({
@@ -4437,6 +4491,7 @@ const SuperAdminDashboard = () => {
                                         <th>Start Date</th>
                                         <th>End Date</th>
                                         <th>Status</th>
+                                        <th style={{ textAlign: 'right' }}>Action</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -4518,6 +4573,47 @@ const SuperAdminDashboard = () => {
                                                         >
                                                             {badgeText}
                                                         </span>
+                                                    </td>
+                                                    <td style={{ textAlign: 'right' }}>
+                                                        {(s === 'queued' || s === 'waiting') ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRevokePlanFromHistory(log, false)}
+                                                                style={{
+                                                                    background: '#fef2f2',
+                                                                    color: '#dc2626',
+                                                                    border: '1px solid #fecaca',
+                                                                    borderRadius: '6px',
+                                                                    padding: '3px 9px',
+                                                                    fontSize: '11px',
+                                                                    fontWeight: 700,
+                                                                    cursor: 'pointer'
+                                                                }}
+                                                                title="Revoke mistaken queued plan"
+                                                            >
+                                                                Revoke
+                                                            </button>
+                                                        ) : isThisActive ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRevokePlanFromHistory(log, true)}
+                                                                style={{
+                                                                    background: '#fffbeb',
+                                                                    color: '#b45309',
+                                                                    border: '1px solid #fde68a',
+                                                                    borderRadius: '6px',
+                                                                    padding: '3px 9px',
+                                                                    fontSize: '11px',
+                                                                    fontWeight: 700,
+                                                                    cursor: 'pointer'
+                                                                }}
+                                                                title="Deactivate active plan immediately"
+                                                            >
+                                                                Deactivate
+                                                            </button>
+                                                        ) : (
+                                                            <span style={{ color: '#94a3b8' }}>—</span>
+                                                        )}
                                                     </td>
                                                 </tr>
                                             );

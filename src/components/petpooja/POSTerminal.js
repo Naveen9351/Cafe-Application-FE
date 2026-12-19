@@ -1659,14 +1659,17 @@ export default function POSTerminal({
         isOpenItem: Boolean(it.isOpenItem || String(it.id || '').startsWith('open')),
         isCustom: Boolean(it.isOpenItem || String(it.id || '').startsWith('open')),
         itemStatus: 'preparing',
+        isDirect: false,
         isPaid: false
       })),
       totalAmount: draftCartTotal
     };
 
     try {
-      if (currentTableOrders.length > 0) {
-        const unpaidOrder = currentTableOrders.find(o => o.paymentStatus !== 'paid' && o.status !== 'completed' && o.status !== 'cancelled') || currentTableOrders[currentTableOrders.length - 1];
+      const unpaidOrder = currentTableOrders.find(
+        o => o.paymentStatus !== 'paid' && o.status !== 'completed' && o.status !== 'cancelled'
+      );
+      if (unpaidOrder) {
         const itemsToAppend = cart.map(it => ({
           id: it.id,
           itemId: it.id,
@@ -1679,6 +1682,7 @@ export default function POSTerminal({
           isOpenItem: Boolean(it.isOpenItem || String(it.id || '').startsWith('open')),
           isCustom: Boolean(it.isOpenItem || String(it.id || '').startsWith('open')),
           itemStatus: 'preparing',
+          isDirect: false,
           isPaid: false
         }));
 
@@ -4035,14 +4039,13 @@ export default function POSTerminal({
                   <div style={{ marginBottom: '10px' }}>
                     <div className={styles.roundHeader}>
                       <span>ACTIVE ORDERS ({currentTableOrders.length})</span>
-                      <span>₹{formatAmount(runningOrdersTotal)}</span>
                     </div>
 
                     {/* Quick selection bar for partial/paid order */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 2px 8px', fontSize: '11px', fontWeight: 700, color: '#64748b' }}>
                       <span>
                         {selectedItemsSummary.count > 0
-                          ? `Selected: ${selectedItemsSummary.count} item(s) (₹${formatAmount(selectedItemsSummary.total)})`
+                          ? `Selected: ${selectedItemsSummary.count} item(s)`
                           : 'Select items below to mark as Paid:'}
                       </span>
                       {selectedItemsSummary.count > 0 ? (
@@ -4278,7 +4281,6 @@ export default function POSTerminal({
                   <div style={{ marginTop: currentTableOrders.length > 0 ? '10px' : '0' }}>
                     <div className={styles.draftSectionHeader}>
                       <span>{currentTableOrders.length > 0 ? `ROUND ${currentTableOrders.length + 1} (DRAFT)` : 'NEW ORDER (DRAFT)'} ({cart.length})</span>
-                      <span>₹{formatAmount(draftCartTotal)}</span>
                     </div>
 
                     <div className={styles.cartList} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '8px 10px' }}>
@@ -4313,19 +4315,20 @@ export default function POSTerminal({
               {/* Bottom Block: Payment Mode, Total & Action Buttons (Pinned Bottom) */}
               <div className={styles.drawerBottomBlock}>
                 <div className={styles.billSummary}>
-                  <div className={styles.billRowSub}>
-                    <span>Gross Total:</span>
-                    <span style={{ fontWeight: 700, color: '#0f172a' }}>₹{formatAmount(grandTotal)}</span>
-                  </div>
-
                   {paidItemsTotal > 0 && (
-                    <div className={styles.billRowSub} style={{ color: '#16a34a' }}>
-                      <span>Paid So Far:</span>
-                      <span style={{ fontWeight: 700 }}>-₹{formatAmount(paidItemsTotal)}</span>
-                    </div>
+                    <>
+                      <div className={styles.billRowSub}>
+                        <span>Gross Total:</span>
+                        <span style={{ fontWeight: 700, color: '#0f172a' }}>₹{formatAmount(grandTotal)}</span>
+                      </div>
+                      <div className={styles.billRowSub} style={{ color: '#16a34a' }}>
+                        <span>Paid So Far:</span>
+                        <span style={{ fontWeight: 700 }}>-₹{formatAmount(paidItemsTotal)}</span>
+                      </div>
+                    </>
                   )}
 
-                  <div className={styles.billRowTotal} style={{ marginTop: '4px', paddingTop: '4px', borderTop: '1px dashed #cbd5e1' }}>
+                  <div className={styles.billRowTotal} style={paidItemsTotal > 0 ? { marginTop: '4px', paddingTop: '4px', borderTop: '1px dashed #cbd5e1' } : undefined}>
                     <span>Balance Due:</span>
                     <span style={{ color: balanceDue > 0 ? '#ea580c' : '#16a34a', fontWeight: 900, fontSize: '0.95rem' }}>
                       ₹{formatAmount(balanceDue)}
@@ -4406,7 +4409,7 @@ export default function POSTerminal({
                                   title="Collect payment and generate bill"
                                 >
                                   <CreditCard size={17} />
-                                  <span>Pay & Bill (₹{formatAmount(draftCartTotal)})</span>
+                                  <span>Pay & Bill</span>
                                 </button>
                               </div>
                             )
@@ -4490,10 +4493,8 @@ export default function POSTerminal({
                                     <CreditCard size={14} />
                                     <span>
                                       {selectedItemsSummary.count > 0
-                                        ? `Pay Selected (${selectedItemsSummary.count} - ₹${formatAmount(selectedItemsSummary.total)})`
-                                        : (balanceDue > 0
-                                          ? `Pay (₹${formatAmount(balanceDue)})`
-                                          : (hasDraftItems ? `Pay (₹${formatAmount(draftCartTotal)})` : 'Paid Order'))}
+                                        ? `Pay Selected (${selectedItemsSummary.count})`
+                                        : (balanceDue > 0 || hasDraftItems ? 'Pay' : 'Paid Order')}
                                     </span>
                                   </button>
                                 )}
@@ -4517,8 +4518,8 @@ export default function POSTerminal({
                                     <span>
                                       {isSettling
                                         ? 'Clearing...'
-                                        : (hasActiveOrders
-                                          ? (balanceDue === 0 ? 'Clear Table (Free)' : `Clear Table (₹${formatAmount(balanceDue)})`)
+                                        : (hasActiveOrders && balanceDue === 0
+                                          ? 'Clear Table (Free)'
                                           : 'Clear Table')}
                                     </span>
                                   </button>
