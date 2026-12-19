@@ -3,6 +3,42 @@ import { motion } from 'framer-motion';
 import styles from './CinematicLoader.module.css';
 
 const brandLogo = '/logo.png';
+const pizzaDishImg = 'https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&q=80&w=500';
+const pastaDishImg = 'https://images.unsplash.com/photo-1551183053-bf91a1d81141?auto=format&fit=crop&q=80&w=500';
+
+function BasilLeafSvg({ idSuffix }) {
+  return (
+    <svg viewBox="0 0 64 64" width="100%" height="100%" style={{ filter: 'drop-shadow(0 6px 10px rgba(34, 84, 61, 0.22))' }}>
+      <defs>
+        <linearGradient id={`basilGrad-${idSuffix}`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#84cc16" />
+          <stop offset="55%" stopColor="#4d7c0f" />
+          <stop offset="100%" stopColor="#166534" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M12 52 C14 30, 26 14, 54 10 C50 36, 36 50, 12 52 Z"
+        fill={`url(#basilGrad-${idSuffix})`}
+      />
+      <path
+        d="M10 54 C22 42, 36 28, 52 12"
+        stroke="#d9f99d"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        fill="none"
+        opacity="0.7"
+      />
+      <path
+        d="M24 40 L20 29 M33 31 L29 21 M29 35 L40 37 M37 26 L46 28"
+        stroke="#d9f99d"
+        strokeWidth="1.1"
+        strokeLinecap="round"
+        fill="none"
+        opacity="0.45"
+      />
+    </svg>
+  );
+}
 
 /**
  * Premium DINEVIQ Cinematic Intro-to-Dashboard Transition
@@ -100,21 +136,21 @@ function CinematicLoaderComponent({
           zIndex: 1
         }}
       >
-        <svg viewBox="0 0 320 320" width="100%" height="100%" fill="none" style={{ overflow: 'visible' }}>
+        <svg viewBox="0 0 360 320" width="100%" height="100%" fill="none" style={{ overflow: 'visible' }}>
           <path
-            d="M-40 210 C 60 210, 150 160, 210 90 C 250 40, 260 -20, 260 -50 L -40 -50 Z"
-            fill="#f5e6d3"
+            d="M-40 245 C 65 240, 165 165, 225 85 C 265 30, 275 -20, 275 -50 L -40 -50 Z"
+            fill="#f7e4cd"
+            opacity="0.88"
+          />
+          <path
+            d="M-30 185 C 45 180, 120 130, 165 70 C 200 25, 210 -20, 215 -40 L -30 -40 Z"
+            fill="#9db69a"
+            opacity="0.72"
+          />
+          <path
+            d="M-30 125 C 25 120, 75 90, 110 48 C 135 18, 148 -15, 152 -40 L -30 -40 Z"
+            fill="#739070"
             opacity="0.85"
-          />
-          <path
-            d="M-30 170 C 40 170, 110 130, 160 80 C 195 40, 205 -20, 210 -40 L -30 -40 Z"
-            fill="#c2d4c0"
-            opacity="0.75"
-          />
-          <path
-            d="M-30 130 C 30 130, 80 100, 120 60 C 150 25, 165 -15, 170 -40 L -30 -40 Z"
-            fill="#3a513d"
-            opacity="0.95"
           />
         </svg>
       </motion.div>
@@ -141,24 +177,203 @@ function CinematicLoaderComponent({
           zIndex: 1
         }}
       >
-        <svg viewBox="0 0 340 340" width="100%" height="100%" fill="none" style={{ overflow: 'visible' }}>
+        <svg viewBox="0 0 360 340" width="100%" height="100%" fill="none" style={{ overflow: 'visible' }}>
           <path
-            d="M380 90 C 260 90, 150 160, 90 240 C 50 290, 40 360, 40 390 L 380 390 Z"
-            fill="#f6e5d3"
+            d="M390 60 C 275 75, 155 155, 85 245 C 45 295, 30 360, 25 395 L 390 395 Z"
+            fill="#f7e4cd"
+            opacity="0.88"
+          />
+          <path
+            d="M380 130 C 280 140, 195 205, 140 275 C 105 320, 95 365, 90 395 L 380 395 Z"
+            fill="#9db69a"
+            opacity="0.72"
+          />
+          <path
+            d="M380 195 C 305 200, 235 245, 195 305 C 170 340, 160 370, 155 395 L 380 395 Z"
+            fill="#739070"
             opacity="0.85"
-          />
-          <path
-            d="M370 140 C 270 140, 185 200, 135 265 C 100 310, 95 365, 90 390 L 370 390 Z"
-            fill="#c2d4c0"
-            opacity="0.75"
-          />
-          <path
-            d="M370 190 C 290 190, 220 235, 180 295 C 155 330, 150 365, 145 390 L 370 390 Z"
-            fill="#3a513d"
-            opacity="0.95"
           />
         </svg>
       </motion.div>
+
+      {/* ============================================================ */}
+      {/* 3. REALISTIC GOURMET CULINARY DISHES (Corner Peeks)          */}
+      {/* ============================================================ */}
+      {/* Top-Right Artisan Pizza */}
+      <motion.div
+        initial={{ x: 90, y: -90, opacity: 0 }}
+        animate={{
+          x: isExiting ? 120 : 0,
+          y: isExiting ? -120 : 0,
+          opacity: isExiting ? 0 : 1
+        }}
+        transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+        style={{
+          position: 'absolute',
+          top: '-64px',
+          right: '-54px',
+          width: '210px',
+          height: '210px',
+          borderRadius: '50%',
+          background: '#ffffff',
+          padding: '8px',
+          boxShadow: '0 20px 45px rgba(24, 59, 39, 0.16)',
+          pointerEvents: 'none',
+          zIndex: 2,
+          overflow: 'hidden'
+        }}
+      >
+        <img
+          src={pizzaDishImg}
+          alt=""
+          onError={(e) => { e.currentTarget.parentElement.style.display = 'none'; }}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            borderRadius: '50%',
+            display: 'block'
+          }}
+        />
+      </motion.div>
+
+      {/* Bottom-Left Gourmet Pasta Bowl */}
+      <motion.div
+        initial={{ x: -90, y: 90, opacity: 0 }}
+        animate={{
+          x: isExiting ? -120 : 0,
+          y: isExiting ? 120 : 0,
+          opacity: isExiting ? 0 : 1
+        }}
+        transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+        style={{
+          position: 'absolute',
+          bottom: '-65px',
+          left: '-55px',
+          width: '250px',
+          height: '250px',
+          borderRadius: '50%',
+          background: '#ffffff',
+          padding: '10px',
+          boxShadow: '0 22px 50px rgba(24, 59, 39, 0.18)',
+          pointerEvents: 'none',
+          zIndex: 2,
+          overflow: 'hidden'
+        }}
+      >
+        <img
+          src={pastaDishImg}
+          alt=""
+          onError={(e) => { e.currentTarget.parentElement.style.display = 'none'; }}
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            borderRadius: '50%',
+            display: 'block'
+          }}
+        />
+      </motion.div>
+
+      {/* ============================================================ */}
+      {/* 4. FLOATING BASIL LEAVES (Ambient Depth of Field)            */}
+      {/* ============================================================ */}
+      {/* Top-Left Blurred Leaf */}
+      <div
+        className={styles.floatSlow}
+        style={{
+          position: 'absolute',
+          top: '27%',
+          left: '3.5%',
+          width: '30px',
+          height: '30px',
+          transform: 'rotate(-20deg)',
+          filter: 'blur(2.5px)',
+          opacity: isExiting ? 0 : 0.72,
+          pointerEvents: 'none',
+          zIndex: 2,
+          transition: 'opacity 0.35s ease'
+        }}
+      >
+        <BasilLeafSvg idSuffix="tl" />
+      </div>
+
+      {/* Mid-Left Crisp Basil Leaf */}
+      <div
+        className={styles.floatMed}
+        style={{
+          position: 'absolute',
+          top: '56%',
+          left: '17%',
+          width: '48px',
+          height: '48px',
+          transform: 'rotate(-105deg)',
+          opacity: isExiting ? 0 : 0.92,
+          pointerEvents: 'none',
+          zIndex: 3,
+          transition: 'opacity 0.35s ease'
+        }}
+      >
+        <BasilLeafSvg idSuffix="ml" />
+      </div>
+
+      {/* Top-Right Crisp Basil Leaf */}
+      <div
+        className={styles.floatFast}
+        style={{
+          position: 'absolute',
+          top: '22%',
+          right: '15%',
+          width: '44px',
+          height: '44px',
+          transform: 'rotate(-8deg)',
+          opacity: isExiting ? 0 : 0.92,
+          pointerEvents: 'none',
+          zIndex: 3,
+          transition: 'opacity 0.35s ease'
+        }}
+      >
+        <BasilLeafSvg idSuffix="tr" />
+      </div>
+
+      {/* Mid-Right Crisp Basil Leaf */}
+      <div
+        className={styles.floatSlow}
+        style={{
+          position: 'absolute',
+          top: '55%',
+          right: '8.5%',
+          width: '54px',
+          height: '54px',
+          transform: 'rotate(-12deg)',
+          opacity: isExiting ? 0 : 0.95,
+          pointerEvents: 'none',
+          zIndex: 3,
+          transition: 'opacity 0.35s ease'
+        }}
+      >
+        <BasilLeafSvg idSuffix="mr" />
+      </div>
+
+      {/* Bottom-Left Blurred Small Leaf */}
+      <div
+        className={styles.floatMed}
+        style={{
+          position: 'absolute',
+          bottom: '5%',
+          left: '19%',
+          width: '30px',
+          height: '30px',
+          transform: 'rotate(-140deg)',
+          filter: 'blur(2.5px)',
+          opacity: isExiting ? 0 : 0.65,
+          pointerEvents: 'none',
+          zIndex: 2,
+          transition: 'opacity 0.35s ease'
+        }}
+      >
+        <BasilLeafSvg idSuffix="bl" />
+      </div>
 
       {/* ============================================================ */}
       {/* 3. REALISTIC GOURMET CULINARY DISHES (Photo-Real Quality)    */}
@@ -215,14 +430,14 @@ function CinematicLoaderComponent({
         className={styles.shimmerSparkle}
         style={{
           position: 'absolute',
-          top: '32%',
-          left: '22%',
+          top: '31%',
+          left: '21%',
           color: '#f59e0b',
-          fontSize: '18px',
+          fontSize: '20px',
           fontWeight: 800,
           pointerEvents: 'none',
           zIndex: 2,
-          opacity: isExiting ? 0 : 0.85,
+          opacity: isExiting ? 0 : 0.75,
           transition: 'opacity 0.3s ease'
         }}
       >
@@ -232,15 +447,33 @@ function CinematicLoaderComponent({
         className={styles.shimmerSparkle}
         style={{
           position: 'absolute',
-          top: '47%',
-          right: '22%',
-          color: '#d97706',
-          fontSize: '16px',
+          top: '33%',
+          right: '8%',
+          color: '#f59e0b',
+          fontSize: '18px',
           fontWeight: 800,
           pointerEvents: 'none',
           zIndex: 2,
-          animationDelay: '0.8s',
-          opacity: isExiting ? 0 : 0.85,
+          animationDelay: '0.5s',
+          opacity: isExiting ? 0 : 0.75,
+          transition: 'opacity 0.3s ease'
+        }}
+      >
+        ✦
+      </span>
+      <span
+        className={styles.shimmerSparkle}
+        style={{
+          position: 'absolute',
+          top: '46%',
+          right: '21.5%',
+          color: '#84a98c',
+          fontSize: '18px',
+          fontWeight: 800,
+          pointerEvents: 'none',
+          zIndex: 2,
+          animationDelay: '0.9s',
+          opacity: isExiting ? 0 : 0.75,
           transition: 'opacity 0.3s ease'
         }}
       >
@@ -270,15 +503,25 @@ function CinematicLoaderComponent({
           textAlign: 'center'
         }}
       >
-        {/* Logo Badge Seal with Ambient Golden Glow */}
+        {/* Logo Badge Seal with Concentric Rings & Ambient Golden Glow */}
         <div style={{ position: 'relative', marginBottom: '1.25rem' }}>
+          <div
+            style={{
+              position: 'absolute',
+              inset: -26,
+              borderRadius: '50%',
+              border: '1px solid rgba(213, 196, 175, 0.32)',
+              pointerEvents: 'none'
+            }}
+          />
           <div
             style={{
               position: 'absolute',
               inset: -14,
               borderRadius: '50%',
-              background: 'radial-gradient(circle, rgba(202, 168, 77, 0.45) 0%, rgba(74, 93, 76, 0.18) 60%, transparent 75%)',
-              filter: 'blur(14px)',
+              border: '1px solid rgba(213, 196, 175, 0.48)',
+              background: 'radial-gradient(circle, rgba(202, 168, 77, 0.38) 0%, rgba(74, 93, 76, 0.14) 60%, transparent 75%)',
+              filter: 'blur(0.5px)',
               pointerEvents: 'none'
             }}
           />
@@ -428,29 +671,39 @@ function CinematicLoaderComponent({
         </div>
 
         {/* Loading status text */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.85rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '0.9rem' }}>
           <span
             style={{
               fontFamily: "'Inter', sans-serif",
-              fontSize: '0.84rem',
+              fontSize: '0.95rem',
               color: '#64748b',
-              fontWeight: 600,
-              letterSpacing: '0.2px'
+              fontWeight: 500,
+              letterSpacing: '0.15px'
             }}
           >
-            {statusText}
+            {statusText === 'Loading workspace...' ? (
+              <>
+                Loading <strong style={{ color: '#1a3320', fontWeight: 700 }}>workspace...</strong>
+              </>
+            ) : (
+              statusText
+            )}
           </span>
         </div>
 
-        {/* Green & Amber Gradient Accent Line */}
+        {/* Green & Amber Animated Accent Bar */}
         <div
           style={{
-            width: '180px',
-            height: '2px',
+            position: 'relative',
+            width: '260px',
+            height: '3px',
             borderRadius: '999px',
-            background: 'linear-gradient(90deg, transparent 0%, rgba(34, 84, 61, 0.45) 30%, rgba(245, 158, 11, 0.55) 70%, transparent 100%)'
+            background: 'linear-gradient(90deg, transparent 0%, rgba(115, 144, 112, 0.45) 28%, rgba(115, 144, 112, 0.45) 72%, transparent 100%)',
+            overflow: 'hidden'
           }}
-        />
+        >
+          <div className={styles.accentBarPill} />
+        </div>
       </motion.div>
 
       {/* ============================================================ */}

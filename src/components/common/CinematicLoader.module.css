@@ -125,6 +125,31 @@
   }
 }
 
+.accentBarPill {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 54px;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #d97706 0%, #f59e0b 50%, #d97706 100%);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.75);
+  transform: translateX(-50%);
+  animation: slideAccentPill 1.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes slideAccentPill {
+  0%, 100% {
+    transform: translateX(-115%);
+    opacity: 0.85;
+  }
+  50% {
+    transform: translateX(15%);
+    opacity: 1;
+  }
+}
+
 /* ======================================================== */
 /* LUXURY WHITE CULINARY SMOKE & STEAM DISSOLVE TRANSITION */
 /* ======================================================== */
